@@ -131,14 +131,7 @@ Clicking Review does not interrupt the task currently running. The request enter
 
 The result is a closed loop:
 
-```mermaid
-flowchart LR
-    A[Use the agent] --> B[Accumulate memory]
-    B --> C[Distill a Skill candidate]
-    C --> D[Surface the candidate]
-    D -->|Human review| E[Install the Skill]
-    E --> A
-```
+![The Memory to Skill closed loop: use the agent, accumulate memory, distill and review a Skill candidate, then install it](/images/dsh-memsearch/memory-to-skill-loop.png)
 
 Memory provides the evidence. Repeated patterns become candidates. Candidates appear for review, and approved candidates become capabilities used in future work. New experience can then refine those capabilities over time. DSH makes the loop more visible and more natural.
 
