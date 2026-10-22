@@ -4,8 +4,10 @@
   "source": "Chinese article, latest author revision",
   "platforms": {
     "blog": {
-      "status": "ready_to_publish",
-      "url": "https://zc277584121.github.io/rag/2026/10/22/jev-two-stage-graph-rag.html"
+      "status": "published",
+      "url": "https://zc277584121.github.io/rag/2026/10/22/jev-two-stage-graph-rag.html",
+      "content_commit": "b253093d47eca87c5dcbaca17e7b378974466641",
+      "deployment_verified": true
     }
   },
   "images": {
