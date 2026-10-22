@@ -1,0 +1,19 @@
+{
+  "topic": "jev-two-stage-graph-rag",
+  "perspective": "first_person_plural",
+  "source": "Chinese article, latest author revision",
+  "platforms": {
+    "blog": {
+      "status": "ready_to_publish",
+      "url": "https://zc277584121.github.io/rag/2026/10/22/jev-two-stage-graph-rag.html"
+    }
+  },
+  "images": {
+    "count": 8,
+    "english_svg_count": 5,
+    "diagram_png_size": [
+      3200,
+      2040
+    ]
+  }
+}
