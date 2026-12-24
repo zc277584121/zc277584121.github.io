@@ -1,0 +1,109 @@
+---
+import { render } from 'astro:content';
+import Layout from '../layouts/Layout.astro';
+import Meta from '../components/Meta.astro';
+import Icon from '../components/Icon.astro';
+import Socials from '../components/Socials.astro';
+import { posts, type Post } from '../lib/posts';
+import { name, description, projects } from '../lib/site';
+import '../styles/article.css';
+
+export async function getStaticPaths() {
+  const all = await posts();
+  return all.map((post) => {
+    const shared = projects.filter((p) =>
+      (post.title + post.text).toLowerCase().includes(p.name.toLowerCase()),
+    );
+    function score(p: Post) {
+      const project = shared.some((s) =>
+        (p.title + p.text).toLowerCase().includes(s.name.toLowerCase()),
+      );
+      return (project ? 2 : 0) + (p.topic === post.topic ? 1 : 0);
+    }
+    const related = all
+      .filter((p) => p !== post)
+      .sort((a, b) => score(b) - score(a))
+      .slice(0, 2);
+    return {
+      params: { path: post.href.slice(1, -5) },
+      props: { post, related },
+    };
+  });
+}
+
+interface Props {
+  post: Post;
+  related: Post[];
+}
+const { post, related } = Astro.props;
+const { Content, headings } = await render(post.entry);
+const sections = headings.filter((h) => h.depth === 2);
+---
+
+<Layout title={post.title} summary={post.summary} published={post.date}>
+  <div class="shell reading-layout">
+    <article class="essay">
+      <header class="article-head">
+        <a class="back" href="/#writing">
+          <Icon name="left" size={16} /> All writing
+        </a>
+        <h1>{post.title}</h1>
+        <Meta post={post} />
+      </header>
+      {sections.length > 1 && (
+        <details class="mobile-toc">
+          <summary>On this page</summary>
+          {sections.map((h) => (
+            <a href={`#${h.slug}`}>{h.text}</a>
+          ))}
+        </details>
+      )}
+      <div class="prose">
+        <Content />
+      </div>
+      <footer class="author">
+        <a href="/about.html">
+          <img src="/cheney.jpg" width="58" height="58" loading="lazy" alt={name} />
+        </a>
+        <div>
+          <a href="/about.html">{name}</a>
+          <p>{description}</p>
+          <Socials />
+        </div>
+      </footer>
+      {related.length > 0 && (
+        <section class="further">
+          <h2>Related writing</h2>
+          {related.map((p) => (
+            <a href={p.href}>
+              <div>
+                <Meta post={p} />
+                <h3>{p.title}</h3>
+              </div>
+              <Icon name="right" />
+            </a>
+          ))}
+        </section>
+      )}
+    </article>
+    {sections.length > 1 && (
+      <aside class="toc">
+        <nav aria-label="On this page">
+          <h2>On this page</h2>
+          {sections.map((h) => (
+            <a href={`#${h.slug}`}>{h.text}</a>
+          ))}
+        </nav>
+      </aside>
+    )}
+  </div>
+  <dialog class="lightbox" aria-label="Image preview">
+    <button aria-label="Close image">
+      <Icon name="close" size={24} />
+    </button>
+    <img alt="" />
+  </dialog>
+  <script>
+    import '../lib/article';
+  </script>
+</Layout>

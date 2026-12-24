@@ -1,0 +1,163 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Meta from '../components/Meta.astro';
+import Socials from '../components/Socials.astro';
+import Icon from '../components/Icon.astro';
+import Portrait from '../components/Portrait.astro';
+import { posts } from '../lib/posts';
+import { projects, repository, starsFor, focusAreas } from '../lib/site';
+import '../styles/home.css';
+
+const writing = await posts();
+const topics = [...new Set(writing.map((p) => p.topic))];
+const repositories = await Promise.all(
+  projects.map(async (project) => ({
+    ...project,
+    stars: await starsFor(project),
+    articles: writing.filter((p) =>
+      (p.title + ' ' + p.text).toLowerCase().includes(project.name.toLowerCase()),
+    ),
+  })),
+);
+---
+
+<Layout>
+  <div class="shell">
+    <section class="intro" aria-labelledby="intro-title">
+      <div>
+        <h1 id="intro-title">
+          Hey, I’m <em>Cheney.</em>
+        </h1>
+        <p>
+          I work on {focusAreas} at <a href="https://zilliz.com/">Zilliz</a>.
+          I also contribute to <a href="#projects">open source</a>.
+        </p>
+        <Socials />
+      </div>
+      <Portrait />
+    </section>
+    <section id="writing" aria-labelledby="writing-title">
+      <div class="writing-top">
+        <h2 id="writing-title">Writing</h2>
+        <div role="group" aria-label="Filter by topic" class="topics">
+          {['All', ...topics].map((topic) => (
+            <button data-topic={topic} aria-pressed={topic === 'All'}>
+              {topic === 'Context Engineering' ? (
+                <>
+                  Context<span>&nbsp;Engineering</span>
+                </>
+              ) : (
+                topic
+              )}
+            </button>
+          ))}
+        </div>
+      </div>
+      <button class="project-filter" hidden>
+        <span></span>
+        <Icon name="close" size={15} />
+      </button>
+      <div class="post-list" aria-live="polite">
+        {writing.map((post) => (
+          <article
+            data-topic={post.topic}
+            data-projects={repositories
+              .filter((project) => project.articles.includes(post))
+              .map((project) => project.slug)
+              .join(' ')}
+          >
+            <Meta post={post} />
+            <h3>
+              <a href={post.href}>
+                {post.title}
+                <Icon name="right" size={22} />
+              </a>
+            </h3>
+            <p>{post.summary}</p>
+          </article>
+        ))}
+      </div>
+    </section>
+    <section id="projects" aria-labelledby="project-title">
+      <h2 id="project-title">Open source</h2>
+      <ul>
+        {repositories.map((project) => (
+          <li class="project" data-project={project.slug}>
+            <a class="repository" href={repository(project.slug)} target="_blank" rel="noopener">
+              {project.name} <Icon name="external" size={14} />
+            </a>
+            <span>{project.short}</span>
+            <div class="project-info">
+              <span title="GitHub stars">
+                <Icon name="star" size={14} /> {project.stars}
+              </span>
+              <a
+                href={`?project=${project.slug}#writing`}
+                data-name={project.name}
+                aria-label={`Show articles about ${project.name}`}
+              >
+                {project.articles.length} {project.articles.length === 1 ? 'article' : 'articles'}
+                <Icon name="right" size={14} />
+              </a>
+            </div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </div>
+</Layout>
+<script>
+  const topics = document.querySelectorAll<HTMLButtonElement>('.topics button');
+  const rows = document.querySelectorAll<HTMLElement>('.post-list article');
+  const projectLinks = document.querySelectorAll<HTMLAnchorElement>('.project-info a');
+  const chip = document.querySelector<HTMLButtonElement>('.project-filter')!;
+
+  function applyFilters() {
+    const params = new URLSearchParams(location.search);
+    const project = Array.from(projectLinks).find(
+      (a) => a.closest('li')?.dataset.project === params.get('project'),
+    );
+    const selected =
+      Array.from(topics).find((b) => b.dataset.topic === params.get('topic')) ?? topics[0];
+    for (const button of topics)
+      button.setAttribute('aria-pressed', String(!project && button === selected));
+    chip.hidden = !project;
+    if (project) {
+      chip.querySelector('span')!.textContent = project.dataset.name!;
+      chip.setAttribute('aria-label', `Clear filter for ${project.dataset.name}`);
+    }
+    for (const row of rows) {
+      row.hidden = project
+        ? !row.dataset.projects?.split(' ').includes(params.get('project')!)
+        : selected !== topics[0] && row.dataset.topic !== selected.dataset.topic;
+    }
+  }
+  function filter(url: string) {
+    history.pushState(null, '', url);
+    applyFilters();
+  }
+  topics.forEach((button) =>
+    button.addEventListener('click', () => {
+      filter(
+        button === topics[0]
+          ? '/#writing'
+          : `/?topic=${encodeURIComponent(button.dataset.topic!)}#writing`,
+      );
+    }),
+  );
+  chip.addEventListener('click', () => {
+    filter('/#writing');
+    topics[0].focus({ preventScroll: true });
+  });
+  projectLinks.forEach((link) =>
+    link.addEventListener('click', (e) => {
+      if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      e.preventDefault();
+      filter(link.href);
+      chip.focus({ preventScroll: true });
+      document.querySelector('#writing')?.scrollIntoView();
+    }),
+  );
+  window.addEventListener('popstate', applyFilters);
+  applyFilters();
+</script>

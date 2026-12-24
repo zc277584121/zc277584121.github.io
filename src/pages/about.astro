@@ -1,0 +1,91 @@
+---
+import Layout from '../layouts/Layout.astro';
+import Portrait from '../components/Portrait.astro';
+import Socials from '../components/Socials.astro';
+import { projects, repository, focusAreas } from '../lib/site';
+---
+
+<Layout title="About">
+  <div class="shell about">
+    <div>
+      <h1>About me</h1>
+      <p>
+        I’m Cheney Zhang, an algorithm engineer at <a href="https://zilliz.com/">Zilliz</a>.
+        I work on {focusAreas}.
+      </p>
+      <p>
+        How does a coding agent find a function when it doesn’t know its name? What should it remember
+        tomorrow? Those are the kinds of questions I explore here, usually by building something and
+        testing it.
+      </p>
+      <h2>Open source</h2>
+      <ul>
+        {projects.map((p) => (
+          <li>
+            <a href={repository(p.slug)}>{p.name}</a> — {p.summary}
+          </li>
+        ))}
+      </ul>
+      <p>
+        You can <a href="/#writing">browse my writing</a> or subscribe via <a href="/feed.xml">RSS</a> to
+        follow new posts.
+      </p>
+      <Socials />
+    </div>
+    <Portrait />
+  </div>
+</Layout>
+<style>
+  .about {
+    display: flex;
+    align-items: start;
+    gap: 7%;
+    margin-top: 68px;
+    color: var(--body);
+    font-size: 17px;
+    line-height: 1.8;
+  }
+  .about h1,
+  .about h2 {
+    color: var(--ink);
+  }
+  h1 {
+    font-size: 52px;
+  }
+  h2 {
+    margin: 36px 0 14px;
+  }
+  p {
+    margin: 20px 0;
+  }
+  ul {
+    padding-left: 1.3em;
+  }
+  li {
+    margin-bottom: 8px;
+  }
+  p a,
+  li a {
+    color: var(--accent);
+    font-weight: 550;
+    text-decoration: underline;
+    text-underline-offset: 4px;
+  }
+  @media (max-width: 680px) {
+    .about {
+      display: block;
+      position: relative;
+      margin-top: 40px;
+      font-size: 16px;
+    }
+    .about :global(.portrait) {
+      position: absolute;
+      right: -6px;
+      top: -12px;
+      width: 86px;
+    }
+    h1 {
+      font-size: 40px;
+    }
+  }
+</style>

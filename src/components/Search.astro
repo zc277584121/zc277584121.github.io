@@ -1,0 +1,158 @@
+---
+import Icon from './Icon.astro';
+---
+
+<dialog id="search" aria-label="Search articles">
+  <div class="search-box">
+    <Icon name="search" size={22} />
+    <input
+      id="query"
+      placeholder="Search articles…"
+      type="search"
+      aria-label="Search articles"
+      autocomplete="off"
+      autofocus
+    />
+    <button aria-label="Close search">
+      <Icon name="close" size={22} />
+    </button>
+  </div>
+  <div class="results" aria-live="polite"></div>
+</dialog>
+<script>
+  import type { Post } from '../lib/posts';
+  type Item = Pick<Post, 'href' | 'title' | 'topic' | 'text' | 'displayDate'>;
+  const dialog = document.querySelector<HTMLDialogElement>('#search')!;
+  const query = dialog.querySelector('input')!;
+  const list = dialog.querySelector<HTMLElement>('.results')!;
+  let index: Item[] | undefined;
+
+  function update() {
+    if (!index) return;
+    const terms = query.value.trim().toLowerCase().split(/\s+/);
+    const matches = index
+      .map((item) => {
+        const title = `${item.title} ${item.topic}`.toLowerCase();
+        const text = item.text.toLowerCase();
+        const scores = terms.map((t) => (title.includes(t) ? 2 : text.includes(t) ? 1 : 0));
+        return { item, score: scores.includes(0) ? 0 : scores.reduce<number>((a, b) => a + b, 0) };
+      })
+      .filter((m) => m.score)
+      .sort((a, b) => b.score - a.score);
+    list.replaceChildren();
+    list.scrollTop = 0;
+    if (!matches.length) list.textContent = 'No articles found. Try another keyword.';
+    for (const { item } of matches) {
+      const link = document.createElement('a');
+      link.href = item.href;
+      const meta = document.createElement('small');
+      meta.textContent = `${item.topic} · ${item.displayDate}`;
+      link.append(meta, item.title);
+      list.append(link);
+    }
+  }
+
+  async function openSearch() {
+    dialog.showModal();
+    query.value = '';
+    query.focus();
+    if (!index) {
+      list.textContent = 'Loading articles…';
+      try {
+        const response = await fetch('/search.json');
+        if (!response.ok) throw new Error('Search index unavailable');
+        index = await response.json();
+      } catch {
+        list.textContent = 'Search is unavailable. Please close and try again.';
+        return;
+      }
+    }
+    update();
+  }
+
+  document.querySelector('.search-button')!.addEventListener('click', openSearch);
+  query.addEventListener('input', update);
+  dialog.querySelector('button')!.addEventListener('click', () => dialog.close());
+  dialog.addEventListener('click', (event) => {
+    if (event.target === dialog) dialog.close();
+  });
+  document.addEventListener('keydown', (event) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
+      event.preventDefault();
+      dialog.open ? dialog.close() : openSearch();
+    }
+    if (!dialog.open || event.isComposing) return;
+    const first = list.querySelector('a');
+    if (event.key === 'Enter' && event.target === query) first?.click();
+    if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+    const active = document.activeElement;
+    const next =
+      event.key === 'ArrowDown'
+        ? active === query
+          ? first
+          : active?.nextElementSibling
+        : active === first
+          ? query
+          : active?.previousElementSibling;
+    if (next instanceof HTMLElement) {
+      event.preventDefault();
+      next.focus();
+    }
+  });
+</script>
+<style>
+  #search {
+    width: min(600px, 92vw);
+    margin: 12vh auto auto;
+    background: var(--panel);
+    color: var(--ink);
+    border: 1px solid var(--line);
+    border-radius: 16px;
+    box-shadow: 0 18px 80px #0002;
+    padding: 0;
+  }
+  .search-box {
+    display: flex;
+    align-items: center;
+    gap: 14px;
+    padding: 18px 22px;
+    border-bottom: 1px solid var(--line);
+  }
+  .search-box input {
+    flex: 1;
+    min-width: 0;
+    font: inherit;
+    font-size: 18px;
+    background: none;
+    border: none;
+    outline: none;
+    color: inherit;
+  }
+  .search-box input::-webkit-search-cancel-button {
+    appearance: none;
+  }
+  .results {
+    overflow: auto;
+    max-height: 56dvh;
+    padding: 12px;
+  }
+  .results :global(a) {
+    display: block;
+    padding: 12px 14px;
+    color: var(--ink);
+    border-radius: 8px;
+    font-weight: 520;
+  }
+  .results :global(a:hover),
+  .results :global(a:focus-visible) {
+    background: var(--soft);
+    color: var(--accent);
+  }
+  .results :global(small) {
+    display: block;
+    font-size: 12px;
+    color: var(--secondary);
+    margin-bottom: 3px;
+    font-weight: 450;
+  }
+</style>

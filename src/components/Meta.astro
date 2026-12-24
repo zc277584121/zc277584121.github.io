@@ -1,0 +1,17 @@
+---
+import type { Post } from '../lib/posts';
+import Icon from './Icon.astro';
+interface Props {
+  post: Post;
+}
+const { post } = Astro.props;
+---
+
+<div class="post-meta">
+  <time datetime={post.date}>{post.displayDate}</time>
+  <span class="post-topic">{post.topic}</span>
+  <span class="reading-time">
+    <Icon name="clock" size={14} />
+    {post.minutes} min read
+  </span>
+</div>

@@ -1,0 +1,365 @@
+@font-face {
+  font-family: Inter;
+  font-weight: 100 900;
+  font-display: swap;
+  src: url('@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2');
+}
+@font-face {
+  font-family: Newsreader;
+  font-weight: 200 800;
+  font-display: swap;
+  src: url('@fontsource-variable/newsreader/files/newsreader-latin-standard-normal.woff2')
+    format('woff2');
+}
+@font-face {
+  font-family: Newsreader;
+  font-weight: 200 800;
+  font-style: italic;
+  font-display: swap;
+  src: url('@fontsource-variable/newsreader/files/newsreader-latin-standard-italic.woff2')
+    format('woff2');
+}
+:root {
+  color-scheme: light;
+  --display: Newsreader, Georgia, serif;
+  --gutter: clamp(22px, 5vw, 56px);
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) {
+    color-scheme: dark;
+  }
+}
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}
+:root {
+  --paper: light-dark(#fcfbf8, #1c1a19);
+  --panel: light-dark(#fff, #252220);
+  --ink: light-dark(#262321, #f6f1eb);
+  --body: light-dark(#504b47, #d5cec7);
+  --secondary: light-dark(#716b66, #b4aca4);
+  --line: light-dark(#e6e0da, #3d3834);
+  --soft: light-dark(#f7ebe5, #422d27);
+  --accent: light-dark(#ad4932, #f3997d);
+  --warm: light-dark(#bc6a30, #efad68);
+  --kbd: light-dark(#f5f2ee, #2c2826);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  color: var(--ink);
+  background: var(--paper);
+  font:
+    16px/1.6 Inter,
+    system-ui,
+    sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+html {
+  scroll-padding-top: 32px;
+}
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+::selection {
+  color: var(--ink);
+  background: light-dark(#f6d8ca, #694035);
+}
+a,
+button {
+  color: inherit;
+  text-decoration: none;
+  transition:
+    color 0.15s,
+    background 0.15s;
+}
+a:hover,
+button:hover {
+  color: var(--accent);
+}
+button {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+  font: inherit;
+  display: inline-flex;
+  gap: 8px;
+  align-items: center;
+  justify-content: center;
+}
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+}
+[hidden] {
+  display: none !important;
+}
+h1,
+h2,
+h3,
+h4,
+p,
+ul,
+ol,
+figure {
+  margin: 0;
+}
+h1,
+h2 {
+  font-family: var(--display);
+  line-height: 1.12;
+  font-weight: 580;
+  letter-spacing: -0.036em;
+  text-wrap: balance;
+}
+h2 {
+  font-size: 32px;
+}
+svg.icon {
+  flex: none;
+  display: block;
+}
+dialog::backdrop {
+  background: rgb(18 18 18 / 0.38);
+  backdrop-filter: blur(4px);
+}
+.shell {
+  width: min(100% - var(--gutter) * 2, 984px);
+  margin-inline: auto;
+}
+.skip-link {
+  position: fixed;
+  left: 12px;
+  top: -90px;
+  z-index: 20;
+  padding: 10px;
+  background: var(--panel);
+}
+.skip-link:focus {
+  top: 12px;
+}
+.masthead {
+  border-bottom: 1px solid var(--line);
+}
+.nav,
+.nav nav,
+.tools,
+.socials,
+.socials a,
+.site-footer,
+.site-footer a {
+  display: flex;
+  align-items: center;
+}
+.nav {
+  height: 74px;
+}
+.wordmark {
+  margin-right: auto;
+  font: 650 25px/1 var(--display);
+  letter-spacing: -0.04em;
+  padding-top: 5px;
+}
+.nav nav {
+  gap: 30px;
+  font-weight: 510;
+  font-size: 14px;
+  color: var(--body);
+}
+.nav nav a {
+  padding: 10px 0;
+}
+.nav a[aria-current] {
+  color: var(--accent);
+  font-weight: 640;
+}
+.nav nav a:hover,
+.socials a:hover,
+.site-footer a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.tools {
+  margin-left: 27px;
+  padding-left: 23px;
+  gap: 20px;
+  height: 22px;
+  border-left: 1px solid var(--line);
+}
+.tools button {
+  min-height: 38px;
+}
+kbd {
+  font:
+    500 11px/1.6 Inter,
+    sans-serif;
+  color: var(--secondary);
+  background: var(--kbd);
+  padding: 1px 5px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+}
+#theme .icon-sun,
+[data-theme='dark'] #theme .icon-moon {
+  display: none;
+}
+[data-theme='dark'] #theme .icon-sun {
+  display: block;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme]) #theme .icon-moon {
+    display: none;
+  }
+  :root:not([data-theme]) #theme .icon-sun {
+    display: block;
+  }
+}
+.socials {
+  gap: 24px;
+  flex-wrap: wrap;
+  color: var(--body);
+  font-size: 14px;
+  font-weight: 500;
+}
+.socials a {
+  gap: 7px;
+  min-height: 32px;
+}
+.socials .icon-x {
+  width: 16px;
+}
+.socials .icon-rss {
+  color: var(--warm);
+}
+.post-meta,
+.reading-time {
+  display: flex;
+  align-items: center;
+}
+.post-meta {
+  font-size: 13px;
+  line-height: 1.5;
+  gap: 11px;
+  color: var(--secondary);
+  flex-wrap: wrap;
+  font-weight: 450;
+}
+.post-topic {
+  color: var(--accent);
+  font-weight: 560;
+  display: flex;
+  align-items: center;
+  gap: inherit;
+}
+.post-topic::before,
+.post-topic::after {
+  content: '';
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: var(--secondary);
+  opacity: 0.65;
+}
+.reading-time {
+  gap: 5px;
+}
+.site-footer {
+  margin-top: 76px;
+  padding: 28px 0 42px;
+  border-top: 1px solid var(--line);
+  gap: 24px;
+  color: var(--secondary);
+  font-size: 13px;
+}
+.site-footer a {
+  gap: 5px;
+}
+.site-footer .back-top {
+  margin-left: auto;
+}
+@media (prefers-reduced-motion: no-preference) {
+  html {
+    scroll-behavior: smooth;
+  }
+}
+@media (max-width: 700px) {
+  .nav {
+    height: 66px;
+  }
+  .nav nav {
+    gap: 20px;
+  }
+  .tools {
+    gap: 16px;
+    margin-left: 18px;
+    padding-left: 17px;
+  }
+  .tools kbd {
+    display: none;
+  }
+  .socials {
+    gap: 17px;
+    font-size: 13px;
+  }
+  h2 {
+    font-size: 29px;
+  }
+  .wordmark {
+    font-size: 23px;
+  }
+  .site-footer {
+    gap: 14px;
+    margin-top: 52px;
+  }
+}
+@media (max-width: 530px) {
+  .nav nav {
+    font-size: 13px;
+    gap: 13px;
+  }
+  .nav nav a:first-child {
+    display: none;
+  }
+  .tools {
+    gap: 12px;
+    margin-left: 15px;
+    padding-left: 13px;
+  }
+  .post-meta {
+    font-size: 12px;
+    gap: 8px;
+  }
+  .site-footer {
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px) {
+  :root {
+    --gutter: 16px;
+  }
+  .wordmark {
+    font-size: 20px;
+  }
+  .tools {
+    margin-left: 12px;
+    padding: 0;
+    border: 0;
+    gap: 10px;
+  }
+  .socials {
+    gap: 12px;
+  }
+  .socials a {
+    gap: 4px;
+  }
+  .post-meta {
+    gap: 6px;
+    font-size: 11px;
+  }
+  .site-footer {
+    flex-wrap: wrap;
+  }
+}

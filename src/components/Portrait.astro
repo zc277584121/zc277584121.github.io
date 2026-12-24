@@ -1,0 +1,30 @@
+<div class="portrait">
+  <svg viewBox="0 0 190 130" fill="none" aria-hidden="true">
+    <ellipse
+      cx="95" cy="65" rx="98" ry="29" transform="rotate(-23 95 65)"
+      stroke="var(--accent)" stroke-opacity="0.55" stroke-width="1.25"
+    />
+    <path d="M29 7Q30 17 38 18Q30 19 29 29Q28 19 20 18Q28 17 29 7Z" fill="var(--warm)" />
+    <circle cx="169" cy="99" r="3" fill="var(--accent)" />
+  </svg>
+  <img src="/cheney.jpg" width="128" height="128" alt="Cheney Zhang’s GitHub avatar" />
+</div>
+
+<style>
+  .portrait {
+    display: grid;
+    place-items: center;
+    width: clamp(132px, 16vw, 190px);
+    flex-shrink: 0;
+  }
+  .portrait svg,
+  .portrait img {
+    grid-area: 1 / 1;
+    width: 100%;
+    height: auto;
+  }
+  .portrait img {
+    width: 67%;
+    border-radius: 50%;
+  }
+</style>

@@ -1,0 +1,13 @@
+---
+import { socials } from '../lib/site';
+import Icon from './Icon.astro';
+---
+
+<div class="socials">
+  {socials.map(({ href, label, icon }) => (
+    <a href={href} aria-label={label} title={label === 'RSS' ? 'Subscribe to new posts via RSS' : label}>
+      <Icon name={icon} size={17} />
+      {icon !== 'x' && label}
+    </a>
+  ))}
+</div>
