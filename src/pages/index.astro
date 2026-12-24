@@ -14,9 +14,7 @@ const repositories = await Promise.all(
   projects.map(async (project) => ({
     ...project,
     stars: await starsFor(project),
-    articles: writing.filter((p) =>
-      (p.title + ' ' + p.text).toLowerCase().includes(project.name.toLowerCase()),
-    ),
+    articleCount: writing.filter((p) => p.projectSlugs.includes(project.slug)).length,
   })),
 );
 ---
@@ -29,8 +27,8 @@ const repositories = await Promise.all(
           Hey, I’m <em>Cheney.</em>
         </h1>
         <p>
-          I work on {focusAreas} at <a href="https://zilliz.com/">Zilliz</a>.
-          I also contribute to <a href="#projects">open source</a>.
+          I work on {focusAreas} at <a href="https://zilliz.com/">Zilliz</a> and contribute to
+          several <a href="#projects">open-source projects</a>.
         </p>
         <Socials />
       </div>
@@ -59,13 +57,7 @@ const repositories = await Promise.all(
       </button>
       <div class="post-list" aria-live="polite">
         {writing.map((post) => (
-          <article
-            data-topic={post.topic}
-            data-projects={repositories
-              .filter((project) => project.articles.includes(post))
-              .map((project) => project.slug)
-              .join(' ')}
-          >
+          <article data-topic={post.topic} data-projects={post.projectSlugs.join(' ')}>
             <Meta post={post} />
             <h3>
               <a href={post.href}>
@@ -96,7 +88,7 @@ const repositories = await Promise.all(
                 data-name={project.name}
                 aria-label={`Show articles about ${project.name}`}
               >
-                {project.articles.length} {project.articles.length === 1 ? 'article' : 'articles'}
+                {project.articleCount} {project.articleCount === 1 ? 'article' : 'articles'}
                 <Icon name="right" size={14} />
               </a>
             </div>

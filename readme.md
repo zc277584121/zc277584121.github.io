@@ -23,6 +23,8 @@ Put images in `images/`. The public directory links to this folder. Use `##` hea
 
 Existing links follow `/category/YYYY/MM/DD/slug.html`. Keep the filename and category stable after publication. Search, topic filters, project links, the RSS feed, and the sitemap are generated from published posts.
 
+The project list and related posts use the same matches. Mention a project in the title or article, or link to its GitHub repository or a page inside it. Matching ignores case and accepts spaces, hyphens, underscores, and joined words such as `ClaudeContext`. Each project counts once per article.
+
 ## Local development
 
 Use Node 24 with npm.

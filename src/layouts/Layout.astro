@@ -24,6 +24,8 @@ const isAbout = Astro.url.pathname.startsWith('/about');
     <meta name="description" content={summary} />
     <meta name="author" content={name} />
     <meta name="color-scheme" content="light dark" />
+    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32 48x48" />
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" sizes="any" />
     <link rel="canonical" href={canonical} />
     <link rel="alternate" type="application/rss+xml" title={name} href="/feed.xml" />
     <meta property="og:title" content={title || name} />

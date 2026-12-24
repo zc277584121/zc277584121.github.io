@@ -1,4 +1,5 @@
 import { getCollection, type CollectionEntry } from 'astro:content';
+import { matchProjects } from './project-matching';
 import { summaries } from './summaries';
 
 const labels: Record<string, string> = {
@@ -42,6 +43,7 @@ function describe(entry: CollectionEntry<'posts'>) {
     slug,
     href,
     title,
+    projectSlugs: matchProjects(title, entry.rendered?.html ?? text),
     date,
     minutes,
     text,

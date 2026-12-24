@@ -1,6 +1,6 @@
 export const name = 'Cheney Zhang';
-export const focusAreas = 'AI agents, memory, search, vector databases, and language models';
-export const description = `I work on ${focusAreas} at Zilliz. I also contribute to open source.`;
+export const focusAreas = 'AI agents, memory, search, vector databases, and model research';
+export const description = `I work on ${focusAreas} at Zilliz and contribute to several open-source projects.`;
 export const socials = [
   { label: 'GitHub', icon: 'github', href: 'https://github.com/zc277584121' },
   { label: 'LinkedIn', icon: 'linkedin', href: 'https://www.linkedin.com/in/cheney-zhang-61b795318/' },

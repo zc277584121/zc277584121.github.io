@@ -5,20 +5,15 @@ import Meta from '../components/Meta.astro';
 import Icon from '../components/Icon.astro';
 import Socials from '../components/Socials.astro';
 import { posts, type Post } from '../lib/posts';
-import { name, description, projects } from '../lib/site';
+import { name, description } from '../lib/site';
 import '../styles/article.css';
 
 export async function getStaticPaths() {
   const all = await posts();
   return all.map((post) => {
-    const shared = projects.filter((p) =>
-      (post.title + post.text).toLowerCase().includes(p.name.toLowerCase()),
-    );
     function score(p: Post) {
-      const project = shared.some((s) =>
-        (p.title + p.text).toLowerCase().includes(s.name.toLowerCase()),
-      );
-      return (project ? 2 : 0) + (p.topic === post.topic ? 1 : 0);
+      const shared = post.projectSlugs.some((slug) => p.projectSlugs.includes(slug));
+      return (shared ? 2 : 0) + (p.topic === post.topic ? 1 : 0);
     }
     const related = all
       .filter((p) => p !== post)
