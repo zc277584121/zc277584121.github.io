@@ -6,126 +6,118 @@ categories: [RAG]
 
 # Bilingual Semantic Highlight & Context Pruning Model Release
 
-## The Token Cost Problem in Production RAG Systems
+## The cost of sending entire documents
 
-When deploying RAG systems in production, retrieval quality and LLM performance are often satisfactory initially, but token costs can quickly spiral out of control. A typical query might require feeding 10 documents to the LLM, with each document containing several thousand tokens, resulting in tens of thousands of tokens consumed per query. The fundamental issue is that among these 10 documents, only a few dozen sentences actually contain relevant information, while the rest constitutes noise that distracts the LLM and degrades answer quality.
+A RAG system can find the right 10 documents and still send the language model tens of thousands of tokens for a single question. Each document might run to several thousand tokens, with only a few dozen sentences across the whole set that help answer the question.
 
-Manual review of retrieval results to identify truly relevant sentences quickly becomes impractical at scale. This approach fundamentally doesn't scale and highlights a critical gap in the RAG pipeline: the need for automated semantic-aware sentence-level filtering.
+You can see the waste when you read through a set of search results by hand. You can also see how easily the answer gets lost in the surrounding text. I wanted to automate the part where I'd underline the useful sentences.
 
----
+***
 
-## Automated Semantic Highlighting as a Solution
+## Two uses for the same highlights
 
-Consider a model that can automatically highlight sentences within retrieved documents that are semantically relevant to the query—not through simple keyword matching, but through genuine semantic understanding. Such a model would enable passing only the highlighted sentences to the LLM, which are the ones that actually address the query.
+Given a question and a document, a semantic highlighter picks out the sentences that help answer the question, even when they use different words. I can show those highlights to a reader or send just those sentences to the language model. That second use is called context pruning.
 
 ![Semantic Highlight workflow diagram showing automated sentence highlighting in retrieved documents](https://zc277584121.github.io/images/semantic-highlight-released/semantic-highlight-workflow.png)
 
-This approach offers several significant advantages. Token costs can be reduced by 70-80% by sending only highlighted sentences to the LLM. Answer quality improves as the LLM focuses on relevant content without noise interference. The system gains interpretability, making it immediately clear why specific documents were retrieved and which sentences are critical. Debugging becomes substantially easier, allowing engineers to trace whether failures stem from retrieval errors, buried relevant sentences, or suboptimal chunking strategies.
+In a case like the one above, pruning can cut token costs by 70% to 80% and help the model focus on the evidence. I also like having the highlights available when an answer is wrong. Did the search miss the document? Did the answer fall across a chunk boundary? Or was it there all along, buried in several pages of text?
 
-While using an LLM for this task might seem straightforward, it creates a paradoxical situation of using expensive models to solve cost problems caused by expensive models. What's needed is a lightweight, fast, and cost-effective small model specifically designed for this task.
+I could ask another large language model to pick the sentences, but it would have to read all 10 documents first. I wanted a much smaller model that could do the job quickly and cheaply.
 
----
+***
 
-## Introducing the Trained Model
+## Semantic Highlight for Chinese and English
 
-Existing models in this space have various limitations: English-only support, small context windows (512 tokens), or restrictive licenses that prohibit commercial use. None simultaneously satisfy the requirements of strong bilingual performance, sufficient context window, good generalization capability, and commercial-friendly licensing.
+Of the models I tried, some worked only in English, some had a 512-token limit, and others had licenses that ruled out commercial use. I also needed the model to handle types of documents it hadn't seen during training.
 
-I trained a model called **Semantic Highlight** to address these requirements. It performs semantic understanding to highlight relevant sentences and prune irrelevant ones, significantly reducing RAG costs. As a small model with fast inference and low computational requirements, it's suitable for production deployment and supports both Chinese and English.
-
-The model weights are open-sourced under the MIT license for commercial use.
-
-HuggingFace: [zilliz/semantic-highlight-bilingual-v1](https://huggingface.co/zilliz/semantic-highlight-bilingual-v1)
+I trained **Semantic Highlight** for Chinese and English and released the weights under the MIT license. You can download them from Hugging Face at [zilliz/semantic-highlight-bilingual-v1](https://huggingface.co/zilliz/semantic-highlight-bilingual-v1).
 
 ![HuggingFace model card page](https://zc277584121.github.io/images/semantic-highlight-released/huggingface-model-card.png)
 
----
+***
 
-## Performance: Bilingual State-of-the-Art
+## Testing on unfamiliar documents
 
-The model achieves state-of-the-art performance on both Chinese and English datasets in out-of-domain testing, where test data distributions differ completely from training data distributions.
+I evaluated the model on four datasets from domains outside the training distribution. I was particularly interested in how the results would change when I switched languages.
 
 ![Model evaluation results comparison on Chinese and English datasets](https://zc277584121.github.io/images/semantic-highlight-released/model-evaluation-results.png)
 
-The model ranks first across all four evaluation datasets. Notably, it's the only model that demonstrates strong performance on both Chinese and English datasets. Other models either support only English or show significant performance degradation on Chinese text. For example, the XProvence series achieves only 0.45-0.47 on Chinese wikitext2, while this model achieves 0.60.
+Semantic Highlight ranked first on all four datasets. Some of the other models supported only English, and several that did support Chinese scored much lower on the Chinese tests. On Chinese wikitext2, for example, the XProvence models scored between 0.45 and 0.47. Semantic Highlight scored 0.60.
 
----
+***
 
-## How It Works
+## From token scores to highlights
 
-The inference process is straightforward. The input consists of a query and a text passage, and the output is a relevance score for each token position in the text. Token scores are then aggregated into sentence scores, and a threshold is applied to highlight or remove sentences accordingly.
+The model reads the query and the passage together, in the form `[BOS] + Query + Context`. In a single pass it assigns every token in the passage a relevance score between 0 and 1.
 
 ![Token score aggregation to sentence score process diagram](https://zc277584121.github.io/images/semantic-highlight-released/semantic-highlight-with-sentence-filter.png)
 
-Specifically, the model concatenates inputs as `[BOS] + Query + Context`, scores each token in the context (between 0 and 1), averages token scores within each sentence to obtain sentence scores, and finally highlights sentences with high scores while removing those with low scores. The model essentially performs a single pass over the context, using scores to indicate which parts merit attention.
+I average the token scores within each sentence. Sentences above the threshold get highlighted in the search results. For context pruning, those are the sentences I keep.
 
----
+***
 
-## Model Architecture: Provence Approach
+## Adapting Provence
 
-This approach is based on Provence, a model specifically designed for context pruning, published by Naver at ICLR 2025.
+I borrowed the scoring method from Provence, a context pruning model that Naver presented at ICLR 2025.
 
 ![Provence paper](https://zc277584121.github.io/images/semantic-highlight-released/arxiv-provence-paper.png)
 
-The core concept is using a lightweight Encoder-Only model that frames context pruning as a token-level scoring task.
+Provence treats pruning as a token classification problem. That choice matters for inference speed.
 
-### Encoder-Only: BERT-style Architecture
+### Scoring every token in parallel
 
-This architecture, identical to BERT from 8 years ago, is Encoder-Only. Despite its age, it offers significantly faster speed and efficiency compared to modern LLMs. Its key characteristic is the ability to train and infer a score for each token position simultaneously, outputting all token scores in parallel.
+The BERT architecture is about 8 years old, but its encoder is a good fit here. It can score every position in a passage at once. A decoder generating a list of relevant sentences has to write out its response one token at a time.
 
-This differs fundamentally from popular Decoder-Only LLMs, which generate tokens sequentially. Encoder-Only models process in parallel, scoring all positions at once, resulting in much faster inference. Additionally, Encoder-Only models are typically compact—0.6B parameters suffice for strong performance—making them well-suited for simple NLP tasks like per-token scoring.
+All I need from the model is a set of scores. An encoder with 0.6B parameters can do that well, and averaging the scores and applying the threshold takes very little work.
 
-Post-processing is straightforward: after obtaining token scores, they're aggregated into sentence scores to determine relevance, with sentences above the threshold designated as highlights.
+***
 
----
+## Starting from BGE-M3 Reranker v2
 
-## Base Model: BGE-M3 Reranker v2
+A reranker already knows how to judge the relevance of a passage to a query. I wanted to put that training to work at the level of individual sentences.
 
-I selected BGE-M3 Reranker v2 as the base model for several reasons. It employs an Encoder architecture suitable for token and sentence scoring, supports multiple languages with optimization for both Chinese and English, provides an 8192-token context window appropriate for longer RAG documents, and maintains 0.6B parameters—strong enough without being computationally heavy while ensuring sufficient world knowledge in the base model. Furthermore, it's trained for reranking, which closely aligns with relevance judgment tasks, making transfer learning more efficient.
+BGE-M3 Reranker v2 is a 0.6B-parameter multilingual encoder that works well in both Chinese and English. Its 8,192-token window also gives me room for much longer documents than a 512-token model can handle.
 
----
+***
 
-## Training Data: Self-Generated with Reasoning Process
+## Generating and checking the labels
 
-With the model architecture selected, the question became where to source training data. I generated the data myself, drawing inspiration from Open Provence's data construction methodology. Their data comes from public QA datasets, using a small LLM to annotate which sentences are relevant—what they call "silver labels."
+I used the same starting point as the Open Provence team. They take public question-answering datasets and ask a small language model to mark the relevant sentences. They call the resulting annotations "silver labels."
 
-While this approach is sound, I identified an area for improvement. Traditional methods rely either on manual annotation (expensive and slow) or direct LLM outputs (unstable and difficult to tune). My strategy involved having the LLM write out its reasoning process when assigning labels. This means each training sample includes not just Query, Context, and Sentence Spans fields, but also an important **Think Process** field.
+Labeling millions of examples by hand was out of reach. The difficulty with using a model was that when I disagreed with a label, a list of sentence numbers gave me very little to go on.
 
-Though this seems verbose, it offers clear benefits. Annotation accuracy improves as writing the reasoning process serves as self-verification, reducing errors. It provides observability—I can see why specific sentences were selected. It enables debugging by revealing whether incorrect annotations stem from prompt issues or knowledge gaps. It's reusable, providing reference explanation patterns for future re-annotation with different models.
+I asked the annotator to explain its choices and saved the explanation in a **Think Process** field alongside **Query**, **Context**, and **Sentence Spans**. This gave the model a chance to check its selections. It also let me look at a bad annotation and judge whether to change the prompt or try a model with better knowledge of the subject. I could reuse good explanations as examples on a later labeling run.
 
 ![Annotation generation process using Qwen3 8B](https://zc277584121.github.io/images/semantic-highlight-released/annotation-generation.png)
 
-I used Qwen3 8B for annotation, as it naturally supports a thinking mode with `<think>` outputs. The 8B size strikes the right balance—smaller models lack stability, while larger ones are too slow and expensive. Annotation used a local vLLM service rather than cloud APIs, providing high concurrent throughput and cost efficiency by trading GPU time for token costs.
+I used Qwen3 8B for the annotations. It supports a thinking mode with `<think>` output, and the size worked well for this workload. Smaller models gave me less consistent labels, while larger ones took too long and cost too much to run. Serving Qwen locally with vLLM let me run many requests concurrently and pay for GPU time without a per-token API bill.
 
-Ultimately, I constructed over 5 million bilingual training samples, split evenly between Chinese and English. English data came from MS MARCO, Natural Questions, and GooAQ, while Chinese data came from DuReader, Chinese Wikipedia, and mmarco_chinese. Some data originated from Open Provence and similar sources with re-annotation, while other portions were generated from raw corpora with query and context generation followed by annotation.
+I ended up with over **5 million examples**, split evenly between Chinese and English. The English sources included MS MARCO, Natural Questions, and GooAQ. The Chinese sources included DuReader, Chinese Wikipedia, and mmarco_chinese.
 
-All annotated training data is also open-sourced on HuggingFace for community development and training reference.
+I relabeled some examples from Open Provence and similar datasets. For others I started with raw text, generated queries and contexts, and then ran the same annotation process. I've released the annotated training data on Hugging Face.
 
 ![HuggingFace dataset page](https://zc277584121.github.io/images/semantic-highlight-released/zilliz-huggingface-datasets.png)
 
----
+***
 
-With the model architecture and dataset prepared, training proceeded on 8 A100 GPUs for 3 epochs over approximately 9 hours, resulting in the model uploaded to HuggingFace: [zilliz/semantic-highlight-bilingual-v1](https://huggingface.co/zilliz/semantic-highlight-bilingual-v1).
+Training took about 9 hours on 8 A100 GPUs for 3 epochs. I uploaded the resulting model to [zilliz/semantic-highlight-bilingual-v1](https://huggingface.co/zilliz/semantic-highlight-bilingual-v1).
 
----
+***
 
-## Standing on the Shoulders of Giants
+## What I reused from Open Provence
 
-This model's development builds on significant prior work. I referenced Provence's theoretical foundation, which proposed an elegant approach of using lightweight Encoder models for context pruning. I utilized the Open Provence codebase (open-source licensed), which provided well-implemented training pipelines, data processing, and model heads, eliminating the need to reinvent these components.
+The Provence paper gave me the idea of using a small encoder for pruning. Open Provence's code gave me the training pipeline, data processing code, and model heads. Thanks to both teams for making that work available.
 
-Building on these foundations, I contributed several innovations: LLM annotation with reasoning processes to improve data quality, over 5 million bilingual training samples covering Chinese and English scenarios aligned with practical needs, selection of a base model more suitable for RAG scenarios (BGE-M3 Reranker v2), and focused training on the Pruning Head for the Semantic Highlight task without training the Rerank Head.
+I changed the base model, built the bilingual dataset, and added explanations to the annotation process. For this release I trained only the pruning head and left the reranking head alone.
 
-I extend sincere thanks to the Provence team and Open Provence project contributors for their foundational work.
+***
 
----
+## Using the model
 
-## Getting Started
-
-The model is open-sourced under the MIT license and can be confidently used in commercial projects.
-
-HuggingFace: [zilliz/semantic-highlight-bilingual-v1](https://huggingface.co/zilliz/semantic-highlight-bilingual-v1)
+The weights are available on Hugging Face at [zilliz/semantic-highlight-bilingual-v1](https://huggingface.co/zilliz/semantic-highlight-bilingual-v1). The MIT license allows commercial use.
 
 
----
+***
 
 ## Related Links
 

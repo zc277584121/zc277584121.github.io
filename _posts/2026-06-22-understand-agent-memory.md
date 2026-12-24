@@ -4,41 +4,31 @@ title: "Understanding Agent Memory: Four Layers from Chat History to Skills"
 categories: AI-Agent
 ---
 
-Agent memory has been everywhere lately.
+While I was building MemSearch, I kept walking my coding agent through the same release process. Eventually I had a stack of conversations about past releases. What I wanted the next time I shipped a version was a procedure the agent could follow.
 
-I have been working on this problem from the engineering side for the past few months, and the more I build, the more I feel the field is messy for one simple reason: people are using the same word, "memory", to mean very different things.
+Would you call that procedure a memory?
 
-Sometimes memory means chat history. Sometimes it means a vector database. Sometimes it means a Markdown file. Sometimes it means a skill the agent can use later. And sometimes it means the whole context layer around the agent.
+Over the past few months I've heard engineers use "memory" to mean everything from chat history to a vector database, a Markdown file, a skill, or the entire context an agent can draw on. When two people talk about improving memory, one might be trying to find an old conversation while the other wants to stop having it over and over again.
 
-That sounds confusing, but I think the confusion mostly comes from one missing question:
+I've found it useful to think about the problem in four layers.
 
-**What exactly counts as memory for an agent?**
+## Layer 1. Short-term and long-term memory
 
-Once that question is clearer, the taxonomy, architecture choices, and trade-offs become much easier to reason about.
+Short-term memory covers what's still in the context window and the small notes an assistant loads into it. A coding assistant might read a project instruction file, a workspace note about the task in progress, or a page of user preferences.
 
-Here is the four-layer model I use.
-
-## Layer 1: The Early View of Memory
-
-The earliest and simplest split was short-term memory vs. long-term memory.
-
-Short-term memory is whatever still fits in the model context window, plus small local notes that capture temporary state or user preferences. Many coding assistants have some version of this: a Markdown file in the workspace, a project instruction file, or a lightweight memory page that gets loaded into context.
-
-Long-term memory usually means storing a much larger history of conversations and retrieving relevant pieces on demand.
+Long-term memory lets the agent search a much larger history and bring back the parts that seem relevant.
 
 ![A memory page in a coding assistant](https://zc277584121.github.io/images/understand-agent-memory/claude-memory-page.png)
 
-This view is easy to understand, but it is narrow. In this framing, memory is mostly "what you and the agent talked about before."
+That distinction tells me where to look for our last conversation about a release. It says very little about how to turn that conversation into instructions for the next one.
 
-That was useful as a starting point, but it does not explain what modern agents are becoming.
+## Layer 2. The three kinds of memory in CoALA
 
-## Layer 2: The CoALA Taxonomy
-
-In September 2023, the CoALA paper, [Cognitive Architectures for Language Agents](https://arxiv.org/abs/2309.02427), proposed a much broader way to classify memory. LangChain later used the same framing in its [Memory for Agents](https://www.langchain.com/blog/memory-for-agents) post.
+In September 2023, the authors of [Cognitive Architectures for Language Agents](https://arxiv.org/abs/2309.02427) (CoALA) proposed a distinction I find more useful for that question. LangChain later used the same categories in [Memory for Agents](https://www.langchain.com/blog/memory-for-agents).
 
 ![CoALA paper overview](https://zc277584121.github.io/images/understand-agent-memory/coala-paper-overview.png)
 
-CoALA splits long-term memory into three important types:
+CoALA identifies three types of long-term memory.
 
 | Memory type | What it means for agents | Common implementation |
 |-------------|--------------------------|-----------------------|
@@ -46,185 +36,113 @@ CoALA splits long-term memory into three important types:
 | Semantic memory | Facts and knowledge the agent can use | RAG, knowledge bases, documents |
 | Episodic memory | What the agent has experienced | Conversation history, task history, event logs |
 
-There is also working memory, which maps roughly to the short-term context we already talked about.
+Working memory roughly corresponds to the short-term context from the first layer. The other terms sound a bit academic, but by 2026 I could point to an example of each in my own release workflow.
 
-At first, these terms can feel academic. But looking back from 2026, they map surprisingly well to how agents actually evolved.
+**Episodic memory** is the record of what happened during the last release. I can look through the session and see which step failed and what we did about it.
 
-Procedural memory is skills. It is not just "knowledge about a task"; it is the repeatable procedure for getting the task done.
+**Semantic memory** covers facts the agent can look up, such as the package's dependencies or the rules in the release docs. A retrieval-augmented generation (RAG) system can give the agent access to that knowledge.
 
-Semantic memory is RAG. It is the agent's access to facts, documents, manuals, product knowledge, codebase knowledge, or any external source of truth.
-
-Episodic memory is the original "memory" people talked about: past conversations, previous sessions, and what happened during earlier work.
+**Procedural memory** is knowing how to run the release. For a coding agent, a skill is one way to preserve that procedure.
 
 ![Three major types of agent memory](https://zc277584121.github.io/images/understand-agent-memory/agent-memory-types.png)
 
-This is the first shift I think matters: agent memory is not only chat history. It includes skills and knowledge too.
+Think about debugging a service. I can remember the afternoon I spent tracking down a failure, recall what I read in the manual, and know how to diagnose the same problem next time. I'd like an agent to be able to do all three.
 
-The human analogy helps. What is a person's memory?
+## Layer 3. Storing memories in Markdown
 
-It is partly what they have experienced. That is episodic memory.
-
-It is partly what they have learned from books, documents, and the world. That is semantic memory.
-
-And it is partly what they know how to do: cooking, debugging, negotiating, writing, shipping software. That is procedural memory.
-
-Agents are starting to need the same three categories.
-
-## Layer 3: Should Memory Live in Markdown?
-
-OpenClaw made one design choice that I find especially important: memory is stored in plain Markdown files. The Markdown file is the source of truth. Any index built on top of it, such as a vector index, is only a derived structure.
+One design choice I like in OpenClaw is that it treats plain Markdown files as the source of truth. A vector index is something you build from those files and can build again.
 
 ![OpenClaw stores memory in plain Markdown files](https://zc277584121.github.io/images/understand-agent-memory/openclaw-memory-markdown.png)
 
-This has obvious benefits.
+If an agent gets one of my preferences wrong, I can open the file and correct it. I can also delete a note, review its history in Git, or copy the directory to another machine. That's how we wanted people to be able to work with their notes in [MemSearch](https://github.com/zilliztech/memsearch) too.
 
-Markdown is easy to read. It is easy to edit. It can be versioned with Git. It is transparent to the user. If the user wants to delete or correct a memory, they can do it directly instead of digging through a database table or a hidden service.
-
-That was also one of the core ideas behind [MemSearch](https://github.com/zilliztech/memsearch): extracted memories should be visible, editable, portable, and searchable.
-
-But I think there is a deeper reason Markdown works well here:
-
-**The natural shape of memory is language.**
-
-Most real memories are not clean rows in a table. They are conditional, messy, exception-heavy, and context-sensitive.
-
-For example:
+There's another reason I like writing memories in plain language. Consider this perfectly ordinary release preference.
 
 > The user prefers shipping on Friday afternoon, but if the release is large, delay it to Monday unless the PM is pushing.
 
-Try putting that into a rigid schema. What is the release day? Friday? Monday? Where do the conditions go? What about the exception?
+If I had to fill in a `release_day` field, would I put Friday or Monday? I'd need another field for the size of the release, a way to decide what counts as large, and somewhere to record the exception for the PM.
 
-This is what most useful memory looks like. It carries assumptions, edge cases, tone, and context. If you force it into a pre-designed structure too early, you often lose the part that made it useful.
+In a sentence, I can leave that judgment to the person or agent planning the release. A rigid schema can easily lose the exception, which may be the very thing I needed the agent to remember.
 
-Natural language is powerful precisely because it can hold these irregular shapes.
-
-I like Geoffrey Hinton's analogy that language is like Lego. Tokens are the small blocks. With the same blocks, you can build a bridge, a spiral, a tower, or something strange that only makes sense in one specific situation.
+I like Geoffrey Hinton's comparison of language to Lego. The same small set of pieces can form a bridge, a spiral, a tower, or something peculiar to one situation. A note about Friday releases is a pretty mundane example, but it's the kind of thing I have to store all the time.
 
 ![Language shapes are memory shapes](https://zc277584121.github.io/images/understand-agent-memory/language-memory-shapes.png)
 
-That is why Markdown as a memory substrate feels so natural. It gives language a simple, inspectable container.
+Markdown lets me keep the original wording and add structure where I have a use for it.
 
-This does not mean structured memory is useless. I see at least three cases where structure helps:
+1. **Domain records.** Sales records, support tickets, medical events, and legal facts often need explicit fields and labels.
+2. **Views for people.** A timeline, dashboard, or table can make it easier to inspect a long history.
+3. **Relationships.** When the work involves many dependencies, it can help to extract triples or build a graph of the entities involved.
 
-1. **Domain-specific workflows.** Sales records, support tickets, medical events, and legal facts often benefit from explicit fields and labels.
-2. **Human-facing presentation.** Tables, timelines, and dashboards can make memory easier to inspect.
-3. **General extraction layers.** Triples, graphs, and entity relations can be useful derived views, especially in domains with complex dependencies.
+For the release preference, I'd keep the sentence in the file. If I later needed a calendar of planned releases, I'd build that view separately.
 
-So I do not think the answer is "Markdown only" or "database only." The better framing is:
+## Layer 4. Learning a skill from past work
 
-Markdown is a good source of truth for memory content. Structured systems are often useful indexes, projections, or views.
+An agent with a library of skills can usually find the one it needs. It reads a little metadata first, typically a name, a description, and the conditions for using it. Once it finds a match, it loads the full instructions. This is the same idea as progressive disclosure in a user interface.
 
-## Layer 4: Memory and Skills
-
-The next layer is where things get more interesting.
-
-If skills are procedural memory, then the agent memory problem is not only about recalling facts or conversations. It is also about how an agent learns reusable ways of doing work.
-
-Current agent systems have mostly solved skill discovery and skill use.
-
-A skill is usually described by a small metadata block: name, description, trigger conditions, and instructions. The agent harness can use progressive disclosure: first read the metadata, then load the full skill only when it seems relevant.
-
-That means the lookup path is mostly there.
-
-The missing part is skill writing and skill evolution.
+I spend much more time writing those instructions and keeping them up to date.
 
 ![Skill discovery is solved, but creation and evolution still need a mechanism](https://zc277584121.github.io/images/understand-agent-memory/skill-discovery-gap.png)
 
-Creating a good skill by hand is still clunky. You have to explain a lot of background, describe when it should trigger, list files to inspect, define verification steps, and then test it repeatedly.
+When I write a skill by hand, I have to explain the background, specify when it should run, list the files to inspect, and describe how to check the result. Then I have to try it a few times to find the steps I forgot to mention.
 
 ![Manually describing a skill can require a long prompt](https://zc277584121.github.io/images/understand-agent-memory/skill-creator.png)
 
-Skill evolution is also hard. Some approaches try to create evaluation datasets, run skill variants, score them, and select the better version. That can work, but it is heavy. You need datasets, environments, tasks, and evaluation signals.
+One way to improve a skill is to run several versions against an evaluation set and keep the one that scores best. That works if you have the tasks, test environments, and a reliable way to score each run. It's a lot to set up for a routine I perform every week.
 
-There is another path:
+For a repeated task, I already have a useful record of what works. Every time I release a package, debug the same service, or publish an article with an agent, the conversation captures part of the procedure. It also captures the places where I had to step in and correct it.
 
-**Use the agent's existing memory to create and improve skills.**
+We use that history in MemSearch's `memory-to-skill` workflow.
 
-If an agent has access to your task history, it can look for repeated patterns. Maybe you keep releasing the same package. Maybe you keep debugging the same service. Maybe you keep asking for the same publishing workflow.
+### From the journal to a candidate skill
 
-Those repeated operations are not just history. They are raw material for procedural memory.
+MemSearch scans the journals for workflows that recur across sessions. It drafts a skill for each promising one and saves it in a separate directory for review. If the release process changes, later journal entries can help revise the draft before anyone installs it.
 
-This is the idea behind MemSearch's `memory-to-skill` workflow.
-
-### How MemSearch Turns Memory into Skills
-
-The design has two steps.
-
-First, the system distills candidate skills from memory. It scans memory journals, finds repeated reusable workflows, and writes candidate skills into a separate candidate directory.
-
-The candidate can keep evolving as more related memories arrive. If your release process changes, the candidate skill can be revised before it is ever installed.
-
-Second, a human reviews and installs the skill.
+I decide which drafts to install.
 
 ![Reviewing and installing a distilled skill](https://zc277584121.github.io/images/understand-agent-memory/memsearch-review-standard.gif)
 
-This boundary matters. A bad note is usually just noise. A bad installed skill is worse: it can actively trigger at the wrong time and do the wrong thing.
+I want that review step because the consequences of a mistake are different. A bad note might clutter a search result. A bad skill can run at the wrong time and carry out the wrong procedure.
 
-So the system proposes, but the human approves.
-
-Here is a real example from my own workflow. While developing MemSearch, I repeatedly went through the same release process. Eventually, the system recognized that this was reusable and distilled a release skill candidate.
+This is the candidate MemSearch produced from those repeated release sessions I mentioned at the start.
 
 ![A distilled release skill candidate](https://zc277584121.github.io/images/understand-agent-memory/memsearch-candidate-skill.png)
 
-Once installed, I no longer needed to explain the release process from scratch. I could invoke the skill directly.
-
-That is the moment where memory and skills form a loop:
-
-Daily agent use creates memory. Memory distills into skills. Skills improve future agent use. Future use produces better memory.
+Once I'd reviewed and installed it, I could invoke the skill the next time I cut a release. I no longer had to explain the steps from scratch. If I corrected one of those steps during a later release, that conversation would go into the journal too.
 
 ![The memory-to-skill loop](https://zc277584121.github.io/images/understand-agent-memory/memory-to-skill-loop.png)
 
-This is a small form of bootstrapping. The agent starts turning what happened before into reusable capability.
+The useful part for me is that the record of doing the work doubles as material for revising the instructions.
 
-## Layer 4.5: Memory Needs a Context Harness
+## Layer 4.5. Finding context across a team
 
-After thinking through these four layers, I started to feel that memory itself is only one part of a larger context problem.
+There's a reason I hesitate to call this a fifth type of memory. A team's knowledge already lives in code repositories, design docs, Slack threads, issue trackers, meeting notes, and project specs. Those sources have different formats and ways of granting access.
 
-Conversation history is memory. Skills are memory. Knowledge bases are memory.
+For a particular task I might need one function, a few lines from an old discussion, and a note from my own journal. How does the agent find those pieces without my telling it where to look first?
 
-But what about repositories, design docs, Slack messages, issue trackers, tickets, meeting notes, and project specs?
-
-They are also part of the working memory of a team. They are just scattered across many systems, formats, and access patterns.
-
-For any real task, the hard part is rarely "does the information exist?" The hard part is:
-
-**Which tiny slice of all available context matters right now?**
-
-That is why I think agent systems need a context harness above memory: a unified layer that connects scattered sources and lets the agent search and browse them through one interface.
-
-This is the problem we are exploring with [MFS](https://github.com/zilliztech/mfs).
+A *context harness* lets an agent search and browse those sources through one interface. We're exploring that idea with [MFS](https://github.com/zilliztech/mfs).
 
 ![MFS architecture](https://zc277584121.github.io/images/understand-agent-memory/mfs-architecture.png)
 
-MFS represents each source as a file-like tree mounted at a stable address. Then agents can use skills to connect new sources, search across them, and inspect the relevant pieces.
+MFS mounts each source as a file-like tree at a stable address. The agent can use skills to connect new sources, search across them, and open individual results.
 
-For example, suppose you want to understand:
+Take a question like this one.
 
 > What happens when our webhook retry fails?
 
-The answer may be split across three places:
+The answer may be split across three places.
 
-- the code repository, where the retry logic lives
-- an old Slack thread, where someone explained the design trade-off
-- your personal memory, where you recorded a previous incident
+- The repository contains the retry logic.
+- An old Slack thread explains why the team chose that behavior.
+- My journal records what happened during a previous incident.
 
-Without a context harness, you search these systems one by one. With one, the agent can search across code, messages, and memory in the same task flow.
+With a shared interface, the agent can follow the question from the code to the discussion and then check it against the incident. Otherwise I have to search each system separately and bring the pieces together myself.
 
-At that point, memory stops being a standalone feature. It becomes one layer inside a broader context architecture.
+## What I'd want the agent to remember
 
-## Final Thoughts
+Think back to the Friday release. If I ask why we waited until Monday last time, I want the agent to find the conversation where we made that decision. If I ask when we usually ship, I want the rule with the exception intact. And when I ask it to prepare the next release, I want it to know the steps.
 
-Agent memory is still evolving. There may be a fifth layer, a sixth layer, and a better vocabulary than the one I am using here.
-
-But the direction feels clear to me.
-
-Memory is not just a chat log. It is a thread that connects conversations, knowledge, skills, context, and the agent's own ability to improve over time.
-
-And the foundation is surprisingly simple:
-
-Write down what happened. Write down what is true. Write down how to do the thing next time.
-
-The rest is indexing, retrieval, review, and iteration.
+Those are three different requests I can make about the same afternoon's work. That's the distinction I'd start with when deciding what to store and how to retrieve it.
 
 ## References
 

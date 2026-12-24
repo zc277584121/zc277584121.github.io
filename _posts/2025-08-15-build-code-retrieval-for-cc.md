@@ -4,93 +4,59 @@ title: "Building Code Retrieval for Claude Code from Scratch"
 categories: AI-Coding
 ---
 
-The story begins with a bug hunt...
-
-When I opened Claude Code and asked it to help me locate a bug, what happened? It repeatedly used grep + read file tools, guessing possible keywords and constantly searching through massive amounts of files. After a minute, it still hadn't found anything.
+I spent five minutes helping Claude Code find a bug in my own codebase. For the first minute I watched it guess keywords, run `grep`, open a few files, and try another keyword. It was still looking when I started giving it hints.
 
 ![miss the bug](https://zc277584121.github.io/images/build_cc/miss_the_bug.png)
 
-Then, through hints and guidance from me, after going back and forth for 5 minutes, it finally located the problem file. But I discovered that among all the files it read, only 10 lines of code were actually related to this issue - 99% of the code was irrelevant. Throughout this repetitive dialogue and reading of massive amounts of unrelated code, not only were tokens wasted, but precious time was also squandered.
+When we finally found the file, I counted about 10 lines that mattered. By my estimate, 99% of the code Claude had read along the way had nothing to do with the bug.
 
-This experience was clearly problematic. So what's the root cause of this inefficiency?
+I was paying for all that code twice, in tokens and in time spent waiting for the next tool call. I could describe the bug pretty well. What I couldn't tell Claude was the name of the function responsible for it. That's exactly the piece of information that would have made `grep` useful.
 
-After some reflection and research, I identified the following key pain points from this scenario:
+Other people had run into much the same problem. I found [one report](https://github.com/anthropics/claude-code/issues/1315) and [another](https://github.com/anthropics/claude-code/issues/4556) in the Claude Code issue tracker.
 
-- **First Pain Point: Expensive** 💸
-  
-  Each query requires transmitting massive amounts of irrelevant code to the LLM. Token consumption is enormous, causing costs to skyrocket.
-
-- **Second Pain Point: Slow** ⏰
-  
-  AI needs to repeatedly probe and search, causing excessive waiting time for users. Development efficiency is greatly reduced.
-
-- **Third Pain Point: Limitations of Keyword Search** 🔍
-  
-  Traditional grep can only match literal meanings and cannot understand semantic relationships and contextual meanings of code. It's like finding a needle in a haystack, relying purely on luck.
-
-Others have raised similar issues with Claude Code, such as [issue1](https://github.com/anthropics/claude-code/issues/1315) and [issue2](https://github.com/anthropics/claude-code/issues/4556). You can see that even Claude Code, as powerful as it is, cannot escape these pain points and problems.
 ![](https://zc277584121.github.io/images/build_cc/claude-code-issue.png)
 
-## How Does Cursor Handle This?
+## How Cursor indexes a codebase
 
-To address these pain points, Cursor's founders actually revealed their solution early on in a [forum post](https://forum.cursor.com/t/codebase-indexing/36) - "Codebase Indexing".
+In a [forum post](https://forum.cursor.com/t/codebase-indexing/36), Cursor's founders described how they index a codebase.
 
 ![](https://zc277584121.github.io/images/build_cc/cursor-reply.png)
 
-The approach is straightforward: split the codebase into small chunks, send them to the server, and use embedding models to embed the code. This is the standard code RAG solution.
+Cursor splits the code into chunks, sends them to a server, and computes an embedding for each chunk. That gives it a way to look up code by describing what the code does. It's a familiar retrieval-augmented generation (RAG) setup.
 
-But this raises the question: why hasn't Claude Code adopted this approach? After analyzing this deeply, I discovered there are numerous engineering challenges to tackle:
-- How to split the code?
-- What to do when code changes?
-- How to ensure indexing and retrieval speed?
-- How to build indexes for massive amounts of code embeddings?
+I wanted something similar in Claude Code. I liked the simplicity of its command-line interface, and I could see how much work it would take to add an index behind it. Where do you cut a file so the chunks still make sense? How do you keep the index current while someone is editing? How long will it take to build and search the index as the repository grows?
 
-Obviously, all of these require substantial engineering support. Claude Code's design philosophy is to be **simple** and **CLI-based without interfaces**, so such a large engineering effort clearly doesn't align with its positioning.
+## Building Claude Context
 
-More importantly, embedding models and vector databases aren't Anthropic's core strengths. As a result, Claude Code hasn't adopted this approach, leaving these frustrating pain points unresolved.
+Cursor's implementation was part of a paid, closed-source product. I decided to build an open-source version I could use from Claude Code and take with me if I switched editors.
 
-## Why Not Implement It Myself?
+I called it **Claude Context**. It exposes code search through the Model Context Protocol (MCP), so other clients can use the same index.
 
-Since Claude Code hasn't implemented it and Cursor is a closed-source paid product, why don't I build one myself?
+### Choosing the stack
 
-I can integrate vector databases and embedding models to implement an open-source code retrieval MCP tool similar to Cursor. This would not only meet my own needs but also help other developers - wouldn't that be wonderful?
+MCP let me offer the same tools to Claude Code, Gemini CLI, and Qwen Code. I picked TypeScript over Python so I could reuse the indexing code in a VS Code extension. It helped that both Claude Code and Gemini CLI were already written in TypeScript.
 
-So I named this product: **Claude Context**. It's an open-source code retrieval MCP tool that can seamlessly integrate with Claude Code while also being compatible with other AI Coding IDEs. It enables LLMs to obtain higher quality and more accurate contextual information.
+I used Zilliz Cloud, a managed Milvus service, for vector storage and search. I wanted low latency even with many queries coming in at once, and I wanted the option to scale storage and run multiple replicas without managing a database cluster myself.
 
-Next, it was time to design the solution and roll up my sleeves to get to work!
+The choice of embedding model depends on where the code can go and what kind of code you're searching. I started with three options.
 
-### Technology Stack
+- OpenAI for a general-purpose embedding model
+- Voyage for models trained specifically on code
+- Ollama for running the embedding model locally
 
-Given that I was going to build this, choosing the right technology stack was crucial:
+I kept the embedding interface separate so I could add more providers later.
 
-**🔌 Interface Level: MCP is the First Choice**
-MCP is like the **USB** for LLM interactions with the outside world. I needed to expose the product's capabilities through an MCP server, enabling not just Claude Code but also other AI IDEs like Gemini CLI and Qwen Code to utilize it.
+### Sharing the index across clients
 
-**💾 Vector Database: Choosing Zilliz Cloud**
-Zilliz Cloud is a fully managed Milvus vector database service. With high-performance vector search, high QPS and low latency, cloud-native architecture bringing elastic scaling and unlimited storage, plus multi-replica enhanced availability - it's practically tailor-made for Codebase Indexing.
+I split the project into two layers. The core library parses code, builds and updates the vector index, and runs semantic searches. The MCP server and the VS Code extension handle the parts specific to each client.
 
-**🧠 Embedding Models: Multiple Options**
-- OpenAI embedding models: Widely used and validated, stable and reliable
-- Voyage embedding: Has specialized models for the Code domain with better performance
-- Ollama: Suitable for local deployment with stronger privacy
-- More embedding models to be supported later
-
-**⌨️ Programming Language: TypeScript Wins**
-I deliberated between Python and TypeScript, ultimately settling on TypeScript. The reasoning is straightforward: it offers better compatibility at the application layer, allowing developed modules to seamlessly integrate with higher-level TypeScript applications like VSCode plugins. Additionally, since Claude Code, Gemini CLI, and similar tools are all built with TypeScript, this choice provides better ecosystem alignment.
-
-### Architecture Design
-
-Following decoupling and layered design principles, I structured the architecture into two distinct layers:
-- Core modules: Contains all core logic, with each block's logic also designed separately, such as code parsing, vector indexing, semantic retrieval, synchronization updates, etc.
-- Front-end modules: Contains MCP, VSCode plugins, and other integrations. Based on core modules, they contain more application-layer logic, especially MCP, which is the best way to interact with AI IDEs like Claude Code.
-
-This design allows core modules to be reused by upper-layer modules, providing flexibility for both horizontal and vertical scaling in the future.
+That split lets me change the way I parse a Python file in one place and have both clients pick it up.
 
 ![](https://zc277584121.github.io/images/build_cc/Architecture.png)
 
-### Core Modules
+### Using the core library
 
-Core modules serve as the foundation - after all, you can only build a solid house on a strong foundation. These modules abstract vector databases, embedding models, and other components into composable modules that form a Context object, enabling the use of different vector databases and embedding models across various scenarios.
+The library takes an embedding provider and a vector database as arguments to `Context`. You can use it directly, even if you have no use for an MCP server. This example indexes a project and searches for code that works with a vector database.
 
 ```typescript
 import { Context, MilvusVectorDatabase, OpenAIEmbedding } from '@zilliz/claude-context-core';
@@ -111,23 +77,21 @@ const stats = await context.indexCodebase('./your-project');
 const results = await context.semanticSearch('./your-project', 'vector database operations');
 ```
 
-## How to Split Code?
+## Where to split a file
 
-Code splitting can't be handled with a simple, brute-force approach of splitting by lines or characters. Such an approach would result in code blocks with either incomplete logic or lost context.
+Cutting every thousand characters can leave a function signature in one chunk and the body in the next. If a search returns only the body, the agent may have to open the file anyway to work out what it's looking at.
 
-I designed two complementary splitting strategies:
+### Parsing the syntax tree
 
-### 1. AST Abstract Syntax Tree Splitting (Main Strategy) 🌳
-This is the default and recommended strategy. Through the [tree-sitter](https://github.com/tree-sitter/tree-sitter) parser, it understands the syntactic structure of code and splits according to semantic units.
+By default, I use [tree-sitter](https://github.com/tree-sitter/tree-sitter) to build an abstract syntax tree (AST). The tree gives me natural places to cut, so I can keep a function and its signature together.
 
-The advantages of AST splitting are obvious:
-- **Syntactic Completeness**: Each chunk is a complete syntactic unit, avoiding awkward situations where functions are split in half
-- **Logical Coherence**: Related code logic remains in the same chunk, allowing AI search to find more accurate context
-- **Multi-language Support**: Uses different tree-sitter parsers for different programming languages, accurately identifying and splitting JavaScript function declarations, Python class definitions, Java methods, Go function definitions, etc.
+Each language has its own parser. I can look for function declarations in JavaScript, class definitions in Python, methods in Java, and function definitions in Go.
+
 ![](https://zc277584121.github.io/images/build_cc/ast-example.png)
 
-### 2. LangChain Text Splitting (Fallback Strategy) 🛡️
-For languages that AST cannot handle or parsing failures, I use LangChain's RecursiveCharacterTextSplitter as a backup solution.
+### Falling back to text splitting
+
+Sometimes a file won't parse, or I don't have a parser for its language. In that case I use LangChain's `RecursiveCharacterTextSplitter`.
 
 ```typescript
 // Use recursive character splitting to maintain code structure
@@ -137,104 +101,62 @@ const splitter = RecursiveCharacterTextSplitter.fromLanguage(language, {
 });
 ```
 
-While this strategy isn't as sophisticated as AST (essentially splitting by character count), it's stable and reliable. It ensures that any code can be properly split, providing a dependable fallback option.
+The fallback gives adjacent chunks 200 characters of overlap. It can still cut through a function, but there's a better chance of keeping enough of the surrounding code to make the match useful.
 
-Implementing the fallback ensures both semantic completeness and accommodates various use case requirements. Rock solid!
+## Keeping up with edits
 
-## What About Code Changes?
+A one-line fix shouldn't make me pay to embed the whole repository again. To work out which files need another pass, I keep a snapshot of the codebase as a Merkle tree.
 
-Handling code changes has always been a core challenge for code indexing systems. Imagine if you had to re-index the entire project every time a file had a minor change - that would be a disaster.
+### Finding changed files
 
-I designed a Merkle Tree-based synchronization mechanism to solve this problem.
-
-### 1. Merkle Tree: The Core of Change Detection
-Merkle Tree is like a layered "fingerprint" system:
-- Each file has its own hash fingerprint
-- Folders have fingerprints based on their content files
-- Finally converging into a unique root node fingerprint for the entire codebase
+Each leaf holds the hash of a file. Each directory gets a hash computed from its children. At the top, a single root hash represents the whole codebase.
 
 ![](https://zc277584121.github.io/images/build_cc/merkle-tree.jpeg)
 
-As long as file content changes, its upper-layer hash fingerprints will change layer by layer up to the root node.
-
-This approach allows me to traverse from the root node downward, comparing hash fingerprint changes layer by layer to rapidly detect and pinpoint file modifications. There's no need to re-index the entire project - the efficiency gains are remarkable!
+Editing a file changes the hashes along the path from that file to the root. I can follow that path in reverse to find the edit. Whenever a directory's hash matches the snapshot, I can skip that entire branch.
 
 
 
-### 2. Change Detection and Synchronization ⚡
-By default, synchronization checks occur every 5 minutes. The synchronization mechanism is clean and efficient, operating in three phases:
+### Updating the index
 
-**🏃‍♂️ Phase One: Rapid Detection**
-Calculate the Merkle root hash of the entire codebase and compare it with the last saved snapshot. If the root hash matches? Great news - nothing has changed, so we can skip the update entirely! This check completes in milliseconds.
+The MCP server checks for changes every 5 minutes by default.
 
-**🔍 Phase Two: Precise Comparison**
-If the root hash differs, we enter precise comparison mode, performing detailed file-level analysis to identify exactly which files have changed:
-- Newly added files
-- Deleted files
-- Modified files
+1. Compare the current root hash with the saved one. When they match, the check usually finishes in milliseconds.
+2. If they differ, follow the changed branches to identify files that were added, deleted, or modified.
+3. Remove stale entries and compute new vectors only for added or modified files.
 
-**🔄 Phase Three: Incremental Update**
-Only recalculate vectors for changed files, then update them in the vector database. Time and effort saved!
+### Saving the snapshot
 
-### 3. Local Snapshot Management
-All synchronization states are saved in the user's local `~/.context/merkle/` directory. Each codebase has its own independent snapshot file containing file hash tables and serialized data of the Merkle tree. This way, even if the program restarts, it can accurately restore the previous synchronization state.
+Each codebase has its own snapshot file in `~/.context/merkle/`. It contains the file hashes and the serialized tree, so the server can pick up where it left off after a restart.
 
-The benefits of this design are substantial. Most of the time, it can detect no changes within milliseconds, and only genuinely modified files get reprocessed, eliminating unnecessary computations. Furthermore, the state persists perfectly even when the program is closed and reopened.
+Change one function and Claude Context reindexes just the file that contains it.
 
-From a user experience perspective, this means when you modify a function, the system will only re-index that file, not the entire project, greatly improving development efficiency.
+## Designing the MCP server
 
-## MCP Module
+### Getting from two tools to four
 
-### How to Design Tools? 🛠️
-The MCP module is the facade, directly facing users. In this module, **user experience is paramount**.
+I started with two, `index_codebase` and `search_code`. I wanted to keep the list short because the model has to decide which tool to call at every step.
 
-First, consider tool design. Abstracting common codebase indexing/search behaviors, it's easy to think of two core tools:
-- `index_codebase` - Index codebase
-- `search_code` - Search code
-
-But wait, do we need other tools?
-
-There's a delicate balance to strike: too many tools would include numerous edge-case functionalities that burden MCP clients and complicate LLM decision-making, while too few tools might omit essential functionality.
-
-Let me approach this by working backward from actual usage scenarios.
-
-**🤔 The Challenge of a Blocking Step**
-
-Some large codebases take a long time to index. It isn't the best user experience to block on this slow step.
+The problem with those two tools became clear on a large repository. The first call could tie up the client for the entire time it took to build the index.
 
 ![](https://zc277584121.github.io/images/build_cc/sync.png)
 
-So we need asynchronous background processing. But MCP doesn't natively support background operations - how do we solve this?
-
-The solution: implement a background process within the MCP server to handle indexing, allowing the server to immediately return a "indexing started" message while users continue with other tasks.
+At the time, MCP had no built-in way to run that work in the background. I moved it into a background process on the server. The server could then return "indexing started" straight away.
 
 ![](https://zc277584121.github.io/images/build_cc/async.png)
 
-Much better!
+That left me with a new question. If I went off to do something else and came back a few minutes later, how would I know whether the index was ready?
 
-But this design brings new problems: how does the user know the indexing progress?
+I had the background process save its progress so the client could ask whether the job was 50% complete, had finished, or had failed. I also wanted a way to throw away a suspect index and start over. That brought the tool count to four.
 
-This naturally leads to needing a tool for querying indexing progress or status. The background indexing process asynchronously caches its progress, allowing users to check at any time: Is it 50% complete? Has it finished successfully? Did it fail?
+- `index_codebase` starts an indexing job.
+- `search_code` searches the index.
+- `get_indexing_status` reports progress or the outcome of the job.
+- `clear_index` removes the index so I can rebuild it.
 
-We also need a tool for manually clearing the index. When users suspect the indexed codebase is inaccurate or want to re-index from scratch, they can manually clear everything and start fresh.
+### Sharing API keys across clients
 
-**Final tool design:**
-- `index_codebase` - Index codebase
-- `search_code` - Search code
-- `get_indexing_status` - Query indexing status
-- `clear_index` - Clear index
-
-Four tools - clean and sufficient!
-
-### How to Manage Environment Variables? ⚙️
-
-Environment variable management is often overlooked but represents a critical user experience consideration.
-
-If every MCP client requires separate API key configuration, users switching between Claude Code and Gemini CLI would need to configure everything twice. That level of redundancy is simply unacceptable.
-
-I designed a global configuration solution to completely solve this pain point.
-
-The solution is simple: create a `~/.context/.env` file in the user's home directory as global configuration:
+If you use both Claude Code and Gemini CLI, rotating an API key can mean editing two configuration files. So I let the MCP server read a shared file in my home directory, `~/.context/.env`.
 
 ```bash
 # ~/.context/.env
@@ -242,70 +164,42 @@ OPENAI_API_KEY=your-api-key-here
 MILVUS_TOKEN=your-milvus-token
 ```
 
-**The benefits of this approach are obvious:**
-- Only need to configure once to use across all MCP clients
-- All configurations are centralized in one place, easy to maintain
-- Sensitive API keys won't be scattered across various configuration files
+For each setting, the server looks first in the process environment, then in the shared file, and finally falls back to the default value if there is one.
 
-I then implemented a three-tier priority system:
-1. **Highest Priority**: Process environment variables
-2. **Medium Priority**: Global configuration file
-3. **Lowest Priority**: Default values
+That ordering lets me try a different key for a single run without editing the file. In production I can supply credentials through environment variables and leave the file out entirely.
 
-This design is very flexible:
-- Developers can use environment variables to override configurations during temporary testing
-- In production environments, sensitive configurations can be injected through system environment variables to ensure security
+## Back to the bug
 
-Users configure once and can seamlessly use it across multiple tools like Claude Code and Gemini CLI, significantly lowering the barrier to entry!
-
-With this, we've completed the core architecture design of the MCP server. From code parsing and vector storage to intelligent retrieval and configuration management, every component has been carefully designed and optimized. The resulting system is both powerful and user-friendly.
-
-So how does this solution perform in actual use? Let's look at the final results.
-
-## Results Showcase 🎉
-
-After building the architecture code, I [open-sourced](https://github.com/zilliztech/claude-context) the project and published it to the [npm registry](https://www.npmjs.com/package/@zilliz/claude-context-mcp).
-
-Installation and usage couldn't be simpler - just run a single command before starting Claude Code:
+I [open-sourced](https://github.com/zilliztech/claude-context) Claude Context and published it to the [npm registry](https://www.npmjs.com/package/@zilliz/claude-context-mcp). To register the MCP server, run this command before starting Claude Code.
 
 ```bash
 claude mcp add claude-context -e OPENAI_API_KEY=your-openai-api-key -e MILVUS_TOKEN=your-zilliz-cloud-api-key -- npx @zilliz/claude-context-mcp@latest
 ```
 
-Let's see it in action! I asked it to help me find that bug from earlier. First, I indexed the current codebase, then asked it to locate this bug based on a specific description.
+I indexed the repository where I'd hit the bug and described the same problem to Claude Code again.
 
 ![](https://zc277584121.github.io/images/build_cc/cc-showcase.gif)
 
-The results were impressive! Using claude-context MCP tool calls, it successfully identified the exact file and line number of the bug and provided detailed explanations.
+This time Claude Code called `claude-context` and came back with the file, the line number, and an explanation of what had gone wrong. I could check the explanation against those 10 lines myself.
 
-**Perfect!** 🎯
+The same kind of search can help with refactoring, finding duplicate implementations, or looking for tests that cover a particular behavior.
 
-With claude-context MCP integrated, Claude Code can leverage it across numerous scenarios, gaining access to higher quality and more precise contextual information:
-- 🐛 Issue fixing
-- 🔧 Code refactoring
-- 🔍 Duplicate code detection
-- 🧪 Code testing
-
-## Open Source Community Feedback
+## Early results on token use
 
 ![](https://zc277584121.github.io/images/build_cc/git-stars.png)
 
 https://github.com/zilliztech/claude-context
 
-Since open-sourcing the code, I've received tremendous feedback and suggestions from the community. I'm incredibly grateful for everyone's support and valuable input. The project has now earned **2.6k+** stars.
+Claude Context has picked up **2.6k+** stars on GitHub. Thanks to everyone who tried it and sent suggestions. Several people asked for a benchmark. Finding my bug was a useful first test, but it didn't tell me how often the tool would help or how much it would save.
 
-Many users have requested benchmark evaluations to quantify claude-context's improvements. This area is currently under active testing and experimentation. We already have a preliminary finding: under equivalent recall rate conditions, claude-context can reduce token consumption by 40% compared to baseline approaches.
+In our preliminary tests, Claude Context used **40% fewer tokens** than the baseline at the same recall. When we held the token budget fixed, it found more of the relevant code.
 
-This translates to 40% savings in both time and cost.
-
-Conversely, with equivalent limited token budgets, claude-context MCP delivers superior retrieval performance.
+If time and cost both scaled directly with token count, the savings on each would also be 40%. The token count is what we measured here.
 
 ![](https://zc277584121.github.io/images/build_cc/cc-vs-baseline.png)
 
-Additional testing details will be published in the GitHub repository as they become available.
+I'll publish the test details in the GitHub repository as we finish the evaluation.
 
-## Epilogue
+## What I'd like to work on next
 
-This project evolved from a simple idea into a comprehensive code retrieval solution. The journey was challenging yet incredibly rewarding. By leveraging MCP architecture and Zilliz Cloud's vector database, we successfully addressed the core pain points of code retrieval in Claude Code.
-
-Looking ahead, we plan to continue optimizing retrieval algorithms, expand support for additional programming languages, and continuously enhance the user experience. We welcome everyone to try it out, test it thoroughly, and share feedback. We're also excited to collaborate with more developers who want to contribute code and help make claude-context even more robust and powerful!
+I want to improve the ranking and add parsers for more languages. If you try Claude Context and a search misses a function you know is there, I'd be interested in the query you used and what you expected it to find. Those cases are particularly useful for testing changes to the retriever. Contributions are welcome too.

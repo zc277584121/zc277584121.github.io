@@ -4,21 +4,21 @@ title: "Which Embedding Model Should You Actually Use in 2026? I Benchmarked 10 
 categories: RAG
 ---
 
-Still using OpenAI's text-embedding-3-small without a second thought? If you're building RAG or vector search systems, you've probably noticed that new embedding models drop every few weeks, each claiming SOTA on some leaderboard. But when it comes to picking one for production, those MTEB scores don't always translate to real-world performance.
+When I'm choosing an embedding model for a RAG system, an MTEB score only gets me so far. If someone asks a question in Chinese, will the model find the answer in an English document? If I keep only the first 256 dimensions of each vector to save space, how much accuracy will I lose? Those questions tell me more about whether it's worth switching from a model like OpenAI's text-embedding-3-small.
 
-On March 10, 2026, Google released **Gemini Embedding 2 Preview** — a model that supports **five modalities** (text, image, video, audio, PDF) natively, 100+ languages, native MRL (Matryoshka Representation Learning), and 3072-dimensional output. On paper, it checks every box.
+On March 10, 2026, Google released **Gemini Embedding 2 Preview**. It can embed text, images, video, audio, and PDFs in more than 100 languages. It produces 3072-dimensional vectors and supports Matryoshka Representation Learning (MRL), which lets you shorten the vectors.
 
 ![Gemini Embedding 2 multimodal architecture: five modality inputs mapped to a unified embedding space](https://zc277584121.github.io/images/embedding-models-2026/gemini-multimodal-diagram.png)
 
-The official benchmarks look impressive too:
+These are the benchmark results Google published with the release.
 
 ![Gemini Embedding 2 official benchmark comparison table](https://zc277584121.github.io/images/embedding-models-2026/gemini-benchmark-table.png)
 
-But official benchmarks tend to highlight the best scenarios. So I decided to test things myself: pick a batch of 2025-2026 models and run them through tasks that public benchmarks don't cover well.
+I wanted to see how Gemini and the other 2025 and 2026 releases would handle some of the harder cases I run into when building search systems.
 
-## The Contenders
+## The models I tested
 
-I selected **10 models** spanning API services and open-source local deployment, plus classic baselines like OpenAI text-embedding-3-large and CLIP ViT-L-14.
+I picked **10 models**, a mix of hosted APIs and open-source models I could run locally. I included OpenAI text-embedding-3-large and CLIP ViT-L-14 as familiar baselines.
 
 | Model | From | Params | Dims | Modalities | Notes |
 |-------|------|--------|------|------------|-------|
@@ -34,59 +34,55 @@ I selected **10 models** spanning API services and open-source local deployment,
 | **nomic-embed-text** | Nomic AI | 137M | 768 | Text | Ultra-lightweight |
 | *CLIP ViT-L-14* | *OpenAI (2021)* | *428M* | *768* | *Text/Image* | *Classic baseline* |
 
-A quick rundown of the newer ones:
-
-**Gemini Embedding 2** is Google's first all-modality embedding model, released March 2026, supporting all five modalities.
+What interested me about **Gemini Embedding 2** was that it was Google's first embedding model to handle all five types of input in one model.
 
 ![Gemini Embedding 2 — Google AI docs page](https://zc277584121.github.io/images/embedding-models-2026/gemini-embedding-2.png)
 
-**Jina Embeddings v4** is built on Qwen2.5-VL-3B (3.8B params). It uses three LoRA adapters (retrieval.query / retrieval.passage / text-matching) to switch between retrieval scenarios. Supports text, images, and PDFs.
+**Jina Embeddings v4** uses Qwen2.5-VL-3B (3.8B parameters) as its backbone. It accepts text, images, and PDFs and switches between three LoRA adapters depending on the task (`retrieval.query`, `retrieval.passage`, or `text-matching`).
 
 ![Jina Embeddings v4 — Jina AI product page](https://zc277584121.github.io/images/embedding-models-2026/jina-embeddings-v4.png)
 
-**Jina CLIP v2** is Jina AI's modernized CLIP architecture focused on text-image cross-modal alignment with multilingual support.
+**Jina CLIP v2** adapts the CLIP architecture to match images with text in multiple languages.
 
-**Voyage Multimodal 3.5** comes from Voyage AI, acquired by MongoDB for $220M in February 2025. Supports text, images, and video.
+**Voyage Multimodal 3.5** handles text, images, and video. MongoDB acquired Voyage AI for $220M in February 2025.
 
 ![Voyage AI homepage](https://zc277584121.github.io/images/embedding-models-2026/voyage-mulimodal-3.5.png)
 
-**Qwen3-VL-Embedding** is Alibaba Qwen's open-source multimodal embedding series (2B and 8B variants). I tested the 2B version since it fits on a single 11GB consumer GPU — a good test of lightweight deployment viability.
+Alibaba's Qwen team released two sizes of **Qwen3-VL-Embedding**, 2B and 8B. I chose the 2B model because I could run it on a single consumer GPU with 11GB of memory.
 
 ![Qwen3-VL-Embedding-2B — Hugging Face model card](https://zc277584121.github.io/images/embedding-models-2026/qwen3-vl-embedding-2b.png)
 
-**Cohere Embed v4** and **OpenAI 3-large** are text-only stalwarts, regulars on MTEB leaderboards and the most common choices for RAG.
+I included **Cohere Embed v4** and **OpenAI 3-large** in the text tests. Both are common choices for RAG and appear regularly on the MTEB leaderboards.
 
 ![Cohere Embed v4](https://zc277584121.github.io/images/embedding-models-2026/cohere-embed-v4.png)
 
-**BGE-M3** from BAAI is an open-source multilingual model (568M params, 100+ languages) — the benchmark in Chinese open-source embeddings.
+I use **BGE-M3** as a reference point for open-source Chinese embeddings. BAAI's 568M-parameter model supports more than 100 languages.
 
 ![BGE-M3 — Hugging Face model card](https://zc277584121.github.io/images/embedding-models-2026/bge-m3.png)
 
-**mxbai-embed-large** (335M) and **nomic-embed-text** (137M) are lightweight open-source options. mxbai excels at English MRL, while nomic is the smallest model in this benchmark.
+I also wanted to know how far I could get with smaller open-source models. **mxbai-embed-large** (335M) has done well on English MRL tasks, and **nomic-embed-text** (137M) is the smallest model in this comparison.
 
 ![mxbai-embed-large — Hugging Face model card](https://zc277584121.github.io/images/embedding-models-2026/mxbai-embed-large.png)
 
 ![nomic-embed-text — Hugging Face model card](https://zc277584121.github.io/images/embedding-models-2026/nomic-embed-text.png)
 
-## Why Existing Benchmarks Aren't Enough
+## What I wanted to measure
 
-Before designing my tests, I looked at what's already out there and found gaps.
+I started with the Massive Text Embedding Benchmark (**MTEB**). The text scores I looked at didn't tell me how well a Chinese query would match an English passage, how much I could shorten the vectors, or how reliably a model would find a fact in a document over 10K tokens long.
 
-**MTEB** (Massive Text Embedding Benchmark) is the gold standard, but it's text-only, doesn't test cross-lingual retrieval (e.g., Chinese query → English document), doesn't evaluate MRL dimension truncation, and has limited coverage of truly long documents (10K+ tokens).
+The Massive Multimodal Embedding Benchmark (**MMEB**) covers more types of input. For my purposes the distractors were too easy. I wanted to see what happened when two captions differed only in the material of a suitcase or the name on a sticker.
 
-**MMEB** (Massive Multimodal Embedding Benchmark) adds multimodal, but lacks hard negatives — distractors are too easy, making it hard to differentiate models on fine-grained understanding.
-
-Neither tests cross-lingual retrieval, MRL compression quality, or long-document needle retrieval. These happen to be exactly the pain points developers face when building RAG / Agent / vector search systems. So I designed four evaluation tasks: **cross-modal retrieval, cross-lingual retrieval, needle-in-a-haystack, and MRL dimension compression**.
+I settled on four tests covering text and image retrieval, Chinese and English retrieval, finding a single fact in a long document, and reducing vector dimensions with MRL.
 
 ## Evaluation Tasks and Results
 
 ### Round 1: Cross-Modal Retrieval (Text ↔ Image)
 
-**Scenario**: E-commerce visual search, multimodal knowledge bases, multimedia content understanding.
+A shopper might describe an item in words or upload a photo. For a product catalog or a multimedia knowledge base, I want to know how well search works in both directions.
 
-**Task design**: 200 image-text pairs from COCO val2017. Text descriptions generated by GPT-4o-mini, each image paired with **3 hard negatives** — descriptions that differ from the correct one by just one or two details. Models must retrieve correctly from a pool of 200 images + 600 distractor descriptions.
+I took 200 images from COCO val2017 and used GPT-4o-mini to write a caption for each one. Then I added **3 hard negatives** per image. These are plausible captions with one or two details changed, giving me 600 distractors for the 200 image-text pairs.
 
-Here's an actual sample from the dataset:
+Take this photo of a luggage rack.
 
 ![COCO sample: travel suitcases with stickers](https://zc277584121.github.io/images/embedding-models-2026/coco_sample_1.jpg)
 
@@ -98,19 +94,19 @@ Here's an actual sample from the dataset:
 > - *California* → *Florida*
 > - *metal luggage rack* → *wooden shelf*
 >
-> The model must truly *understand* visual details to distinguish these hard negatives.
+> The wrong captions still describe most of the photo accurately. Sometimes a single sticker gives away the answer.
 
-**Scoring**: Bidirectional R@1 — text-to-image and image-to-text, averaged as `hard_avg_R@1`.
+I measured how often the correct match ranked first (R@1) in each direction and averaged the two scores to get `hard_avg_R@1`.
 
 #### Results
 
-This one surprised me.
+I picked Qwen3-VL-2B because it fit on my GPU. I was surprised to see it finish first.
 
 ![Cross-modal retrieval ranking](https://zc277584121.github.io/images/embedding-models-2026/chart2_crossmodal.png)
 
-Qwen3-VL-2B took first with hard_avg_R@1 = 0.945, beating Gemini (0.928) and Voyage (0.900). A 2B open-source model outperformed closed-source APIs.
+It scored 0.945 on `hard_avg_R@1`, ahead of Gemini (0.928) and Voyage (0.900).
 
-Why? Look at the **Modality Gap** — the L2 distance between the mean text embedding vector and the mean image embedding vector. A smaller gap means text and image vectors live closer together in the embedding space, making cross-modal retrieval easier.
+One possible explanation is the **modality gap**. I averaged all the text vectors, did the same for the image vectors, and measured the L2 distance between those two means. A smaller distance puts the centers of the two groups closer together in the embedding space.
 
 ![Modality gap concept diagram](https://zc277584121.github.io/images/embedding-models-2026/concept_modality_gap.png)
 
@@ -122,15 +118,13 @@ Why? Look at the **Modality Gap** — the L2 distance between the mean text embe
 | Jina CLIP v2 | 0.873 | 0.87 | ~1B |
 | CLIP ViT-L-14 | 0.768 | 0.83 | 428M |
 
-Qwen3-VL-2B's modality gap of 0.25 is far smaller than Gemini's 0.73. If you're building a mixed text-image collection in Milvus, a smaller modality gap means text and image vectors can coexist in the same index without extra alignment tricks.
-
-**Takeaway from Round 1**: In cross-modal capability, open-source small models can already compete with closed-source APIs.
+Qwen3-VL-2B's gap was 0.25, compared with 0.73 for Gemini. That's encouraging if you want to keep images and text together in a single Milvus index without an extra alignment step. For this particular workload, I'd try the small open-source model alongside the hosted APIs.
 
 ### Round 2: Cross-Lingual Retrieval (Chinese ↔ English)
 
-**Scenario**: Bilingual knowledge bases where users ask in Chinese but answers live in English documents, or vice versa.
+I wanted to reproduce a common problem in a bilingual knowledge base. The user asks in Chinese and the answer is in English, or the other way around.
 
-**Task design**: 166 manually constructed Chinese-English parallel sentence pairs across three difficulty levels, plus 152 hard negative distractors per language.
+I wrote 166 Chinese-English sentence pairs at three levels of difficulty and added 152 hard negatives in each language.
 
 > **Difficulty levels**:
 >
@@ -140,13 +134,13 @@ Qwen3-VL-2B's modality gap of 0.25 is far smaller than Gemini's 0.73. If you're 
 > | Medium | 这道菜太咸了。 | This dish is too salty. | *"This dish is too **sweet**."* / *"This **soup** is too salty."* |
 > | Hard | **画蛇添足** | To gild the lily | *"To add fuel to the fire"* / *"To let the cat out of the bag"* |
 >
-> Mapping "画蛇添足" (literally "drawing legs on a snake") to "To gild the lily" — this kind of cultural concept alignment is the hardest part.
+> "画蛇添足" literally means "drawing legs on a snake." Matching it to "to gild the lily" requires the model to recognize what both idioms mean.
 
 #### Results
 
 ![Crosslingual retrieval ranking](https://zc277584121.github.io/images/embedding-models-2026/chart4_crosslingual.png)
 
-Gemini dominated here with 0.997, near-perfect, nailing even idiomatic expressions. It was the only model with R@1 = 1.000 on the Hard subset.
+Gemini scored 0.997 overall. It was the only model to get every first choice right on the Hard subset (R@1 = 1.000), which included idioms like the one above.
 
 | Model | hard_avg_R@1 | Easy | Medium | Hard (idioms) |
 |-------|-------------|------|--------|---------------|
@@ -160,13 +154,13 @@ Gemini dominated here with 0.997, near-perfect, nailing even idiomatic expressio
 | nomic (137M) | 0.154 | 0.300 | 0.120 | 0.031 |
 | mxbai (335M) | 0.120 | 0.220 | 0.080 | 0.031 |
 
-This task split models into two clear groups: the top 8 (R@1 > 0.93) have genuine multilingual capability, while nomic and mxbai (R@1 < 0.16) essentially only understand English. No middle ground.
+The biggest gap was between eighth and ninth place. The top 8 models all scored above 0.93 on R@1. Both nomic and mxbai scored below 0.16, so I'd stick to English for those two.
 
 ### Round 3: Needle-in-a-Haystack
 
-**Scenario**: RAG systems processing lengthy legal contracts, research papers. Can the embedding model still find key information buried in tens of thousands of characters?
+A contract or research paper can run to tens of thousands of characters. Sometimes a single sentence determines whether it's the document you want. Can an embedding of the whole document capture that difference?
 
-**Task design**: Wikipedia articles as the "haystack" (4K-32K characters), with a fabricated fact inserted at different positions (start / 25% / 50% / 75% / end) as the "needle." The model must correctly rank the needle-containing document higher than the needle-free version via embedding similarity.
+I took Wikipedia articles ranging from 4K to 32K characters and inserted a made-up fact at the start, 25%, 50%, 75%, or the end. For each query, I checked whether the embedding of the article with the fact ranked ahead of the original.
 
 > **Example**:
 >
@@ -178,7 +172,7 @@ This task split models into two clear groups: the top 8 (R@1 > 0.93) have genuin
 
 #### Results
 
-The discrimination here was bigger than I expected.
+The smaller models started to struggle earlier than I expected.
 
 ![Needle-in-a-Haystack heatmap](https://zc277584121.github.io/images/embedding-models-2026/chart_needle_heatmap.png)
 
@@ -197,9 +191,9 @@ The discrimination here was bigger than I expected.
 
 > "—" means the length exceeds the model's context window or wasn't tested.
 
-Three tiers emerged. Gemini, OpenAI, Jina v4, and Cohere scored near-perfect within their context windows. BGE-M3 (568M) showed slight degradation at 8K (0.92). Models under 335M (mxbai, nomic) **dropped significantly at 4K**, hitting 0.40-0.44 accuracy at 8K.
+Gemini, OpenAI, Jina v4, and Cohere all came close to a perfect score within their context windows. Only Gemini got every example right across the full range from 4K to 32K characters. BGE-M3 (568M) slipped to 0.92 at 8K.
 
-Gemini was the only model that completed the full 4K-32K range with a perfect score. On the other end, sub-335M models fell to 0.46-0.60 at just 4K characters (~1000 tokens) — if your RAG documents average over 2000 words, keep this in mind.
+The two smallest models, mxbai and nomic, were down to 0.46 to 0.60 accuracy at 4K characters (roughly 1000 tokens) and 0.40 to 0.44 at 8K. If your documents average over 2000 words, I'd test the effect of document length before choosing either one.
 
 ### Round 4: MRL Dimension Compression
 
@@ -209,11 +203,11 @@ Gemini was the only model that completed the full 4K-32K range with a perfect sc
 >
 > ![MRL concept diagram](https://zc277584121.github.io/images/embedding-models-2026/concept_mrl.png)
 
-**Task design**: 150 sentence pairs from STS-B (Semantic Textual Similarity Benchmark), each with human-annotated similarity scores (0-5). Models generate embeddings at full dimensions, then truncated to 256 / 512 / 1024 dims, measuring Spearman rank correlation (ρ) with human scores at each dimension.
+I used 150 sentence pairs from the Semantic Textual Similarity Benchmark (STS-B). Human raters scored each pair from 0 to 5. I generated full-length embeddings, then truncated them to 256, 512, and 1024 dimensions. At each length, I measured how closely the similarity rankings agreed with the human scores using Spearman's rank correlation (ρ).
 
 #### Results
 
-If you're planning to reduce storage costs by truncating embedding dimensions in your vector database, pay attention here.
+The chart compares each model's full vector with the first 256 dimensions, the smallest size I tested.
 
 ![MRL: Full Dimension vs 256 Dimension Quality](https://zc277584121.github.io/images/embedding-models-2026/chart_mrl_dumbbell.png)
 
@@ -254,40 +248,38 @@ One thing is clear: **no single model wins every round**. Gemini leads in cross-
 
 ### Round-by-Round Summary
 
-**Cross-modal**: Qwen3-VL-2B (0.945) took first, Gemini (0.928) second, Voyage (0.900) third. Open-source 2B model beat closed-source APIs — modality gap was the key differentiator.
+In **cross-modal retrieval**, Qwen3-VL-2B (0.945) finished ahead of Gemini (0.928) and Voyage (0.900). It also had a much smaller modality gap than Gemini.
 
-**Cross-lingual**: Gemini (0.997) led by a wide margin, handling even idiom-level Chinese-English alignment perfectly. Top 8 models all scored above 0.93; English-only lightweight models essentially scored zero.
+On the **cross-lingual test**, Gemini (0.997) got every idiom in the hard set right. All 8 of the leading models scored above 0.93, well ahead of the two small English models.
 
-**Needle-in-a-haystack**: API and large open-source models scored perfectly within 8K; sub-335M models degraded starting at 4K. Gemini was the only model to achieve a perfect score across the full 32K range.
+In the **needle-in-a-haystack test**, the larger models did well through 8K characters. The two smallest struggled by 4K. Only Gemini had a perfect score all the way to 32K.
 
 **MRL compression**: Voyage (0.880) and Jina v4 (0.833) led, with less than 1% degradation when truncated to 256 dims. Gemini (0.668) ranked last.
 
 ### Gemini Embedding 2 Verdict
 
-Back to the question I started with — how did Gemini Embedding 2 actually perform?
-
-**Strengths**: Cross-lingual #1 (0.997), needle-in-a-haystack #1 (1.000), cross-modal #2 (0.928), broadest modality coverage (five modalities — other models max out at three).
+I'd start with Gemini for a bilingual collection of long documents. It ranked first on cross-lingual retrieval (0.997) and the needle test (1.000), and second on cross-modal retrieval (0.928). It also accepts five types of input. The other models in this comparison handle at most three.
 
 **Weaknesses**: MRL compression ranked last (ρ=0.668), cross-modal accuracy beaten by open-source Qwen3-VL-2B.
 
-If you don't need dimension compression, Gemini is currently unmatched for cross-lingual + long-document scenarios. But for cross-modal precision and dimension compression, specialized models do better.
+If I needed to compress the vectors or match photos to very similar captions, I'd test the specialists before settling on Gemini.
 
-### Selection Decision Tree
+### Choosing a model
 
-Based on these benchmark results, here's a simple decision flow:
+I put the questions I'd ask about a new workload into this decision tree.
 
 ![Embedding model selection decision tree](https://zc277584121.github.io/images/embedding-models-2026/selection-decision-tree.png)
 
 ### Limitations
 
-A few models I didn't get to test: NVIDIA's NV-Embed-v2, Jina v5-text. I also didn't cover video, audio, or PDF/table modalities even though some models claim support, nor did I test domain-specific scenarios like code retrieval. The sample sizes are relatively small — ranking differences between some models may fall within statistical margin of error. More thorough testing is on my to-do list.
+I didn't get to NVIDIA's NV-Embed-v2 or Jina v5-text. I also left out video, audio, PDFs, tables, and specialized tasks like code retrieval. The samples are small enough that I'd want to repeat the tests on more data before reading much into a narrow lead.
 
-## Final Thoughts
+## The test I'd keep running
 
-After running four rounds of benchmarks, a few things stood out to me.
+Five years ago I'd have expected to train a dedicated CLIP model for text and image retrieval. Now I can call one API for text, images, video, audio, and PDFs. I can also get good Chinese-English retrieval from an API without having to work out the alignment myself.
 
-Cross-lingual semantic alignment used to be a research topic in academic papers — now you can get it from an API call. Five years ago, text-image retrieval meant training a dedicated CLIP model; now a single general-purpose model handles text, images, video, audio, and PDFs. This field is moving faster than most people realize.
+What surprised me most was how often I'd be happy to run a model locally. The 2B Qwen model beat every hosted API on the image test, and BGE-M3 kept up with most commercial services on Chinese-English search. Those results make me curious about the training data and objectives behind each model, especially when the smaller one wins.
 
-What impressed me most was how fast open-source is catching up. Qwen3-VL-2B has just 2B parameters yet beat every closed-source API in cross-modal accuracy. BGE-M3's cross-lingual performance rivals most commercial services. In the embedding space, data quality and training strategy matter more and more, while model size and compute are becoming less decisive. You don't need to worry about being locked into any single API — there's always an open-source alternative.
+A year from now I'd expect to have a different shortlist. I'd keep the suitcase example. If my users care whether the photo shows a leather suitcase or a canvas backpack, I want to know how often a new model gets that detail right.
 
-One last thought on model selection. The conclusions in this post will probably need updating in a year. Rather than agonizing over "which model is THE one," I'd invest in building an evaluation pipeline — understand your actual use case and data, set up a test workflow that can quickly validate new models when they drop. Public benchmarks like [MTEB](https://huggingface.co/spaces/mteb/leaderboard), [MMTEB](https://huggingface.co/spaces/mteb/mmteb), and [MMEB](https://mmeb.github.io/) are useful references, but you ultimately need to validate on your own data. The evaluation code for this post is open-sourced on [GitHub](https://github.com/zc277584121/mm-embedding-bench) if you want to adapt it. In the long run, building this evaluation capability is more valuable than picking the right model at any single point in time.
+I use [MTEB](https://huggingface.co/spaces/mteb/leaderboard), [MMTEB](https://huggingface.co/spaces/mteb/mmteb), and [MMEB](https://mmeb.github.io/) to find candidates, then run the same set of queries against my own data. The evaluation code is on [GitHub](https://github.com/zc277584121/mm-embedding-bench) if you'd like to try it with yours.

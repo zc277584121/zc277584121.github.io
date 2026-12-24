@@ -6,77 +6,57 @@ categories: AI-Coding
 
 # Claude Context Quantitative Evaluation Analysis
 
-Previously, I built Claude Context from the ground up, equipping Claude Code with semantic search capabilities. But that was just the beginning...
+When I released Claude Context, people kept asking whether it was worth running a vector index when Claude Code could already use `grep`. I had demos showing the tool finding the right file. They didn't tell me how often plain text search would have found it too.
 
-## The Community Erupts in Debate
+So I ran the same agent on 30 tasks with and without Claude Context. Both setups averaged 0.40 F1. What changed was how much code the agent had to read to get there.
 
-Since open-sourcing Claude Context, the GitHub repository has attracted considerable attention while simultaneously igniting passionate debates about code search methodologies across the developer community.
+## What developers wanted to know
 
-Across tech forums and Reddit, developers have formed two distinct camps, each fiercely defending their position:
+The discussion on Reddit and developer forums kept coming back to the cost of adding another search tool. A few comments capture the disagreement.
 
-**The grep purists:**
-> Claude Code and Gemini CLI rely exclusively on grep for code location.
+Developers who were happy with `grep` pointed out that Claude Code and Gemini CLI already used it to find code.
 
-"Why overcomplicate things when grep works perfectly fine?"
-"Vector databases? Embeddings? Classic over-engineering!"  
-"These fancy new tools are just hype—doubt they actually perform better"
+> "Why overcomplicate things when grep works perfectly fine?"
 
-**The semantic search advocates:**
-> Claude Context leverages semantic search for code location and integrates seamlessly with Claude Code and Gemini CLI via MCP.
+> "Vector databases? Embeddings? Classic over-engineering!"
 
-"grep is limited to literal string matching—it's completely blind to code semantics"
-"Claude Context delivers dramatically better retrieval precision and speed"
-"This represents the evolutionary leap in code search technology"
+> "These fancy new tools are just hype—doubt they actually perform better"
 
-**The pragmatists:**
-"I don't care about the philosophy—just show me which approach actually works better in practice"
+Others liked being able to add semantic search to both tools by connecting Claude Context through MCP.
 
-This heated debate crystallized a crucial realization: **Demos and theoretical benefits aren't enough—I needed hard data to definitively prove Claude Context's value.**
+> "grep is limited to literal string matching—it's completely blind to code semantics"
 
-## Designing a Rigorous Experiment
+> "Claude Context delivers dramatically better retrieval precision and speed"
 
-To settle this debate conclusively, I needed bulletproof methodology. I designed a controlled experiment that would pit both approaches against each other under identical conditions—may the best method win.
+> "This represents the evolutionary leap in code search technology"
 
-### Experimental Design Philosophy
+The comment that stuck with me came from someone who wanted to see a comparison.
 
-**The contenders:**
-- **Baseline**: Standard agent using grep + read + edit tools
-- **Enhanced**: Baseline agent augmented with Claude Context MCP
+> "I don't care about the philosophy—just show me which approach actually works better in practice"
 
-**Ensuring fair play:**
-- Identical LLM model (GPT-4o-mini)
-- Identical task dataset  
-- Identical evaluation metrics
-- Identical ReAct agent architecture
-- Identical runtime environment
+That gave me a way to frame the experiment. Would access to semantic search change which files the agent found or how much work it took to find them?
 
-**Evaluation metrics:**
-- Retrieval quality: F1-Score, precision, recall
-- Efficiency indicators: Token consumption, tool call count
-- Cost-effectiveness: Single task processing cost
+## Comparing the same agent with and without Claude Context
 
-### Dataset Selection
+The baseline agent could search with `grep`, read files, and edit them. In the second setup I gave it one more tool, Claude Context via MCP. It could still use all of the baseline tools.
 
-I selected Princeton NLP's SWE-bench Verified dataset—the gold standard for evaluating AI performance on real-world software engineering tasks.
+I kept GPT-4o-mini, the ReAct agent loop, the runtime environment, and the tasks the same. I measured retrieval quality with precision, recall, and F1. I also tracked token use, tool calls, and the cost of processing a task.
 
-> **SWE-bench Verified** is an industry-recognized code task evaluation benchmark containing 500 professionally reviewed high-quality samples, specifically designed to evaluate AI models' ability to solve real software engineering problems. The dataset ensures evaluation consistency and reliability through containerized environments and manual review.
->
-> **Project link:** https://www.swebench.com/
+### Selecting the tasks
 
-I executed 30 carefully selected task instances:
+I drew the tasks from Princeton NLP's [SWE-bench Verified](https://www.swebench.com/) dataset. It contains 500 real software issues that developers reviewed by hand. Each task runs in a container so I could reproduce the same environment for both setups.
 
-- **Complexity**: Medium-difficulty problems (15-60 minutes to solve manually)
-- **Scope**: Each task required exactly 2 file modifications for consistency
+I chose 30 tasks that I estimated would take a developer 15 to 60 minutes each. Each required changes to exactly two files. That kept the number of target files constant across tasks.
 
-For statistical robustness, I conducted 3 independent runs per method and averaged the results—6 complete experimental cycles in total.
+I ran each setup three times on the full set and averaged the results, for six runs in all.
 
-## The Results Are In
+## Results
 
-After extensive testing, the data tells a compelling story:
+The two setups tied on F1, but one used about 29,000 fewer tokens per task.
 
 ![Claude Context vs Baseline Performance Comparison](https://zc277584121.github.io/images/cc-evaluation/cc-vs-baseline.png)
 
-### Performance Breakdown
+### Average results per task
 
 | Metric | Baseline (Pure grep search) | Claude Context Enhanced | Improvement |
 |------|-----------------|--------------------------|----------|
@@ -84,34 +64,26 @@ After extensive testing, the data tells a compelling story:
 | **Average Token Consumption** | 73,373 | 44,449 | **-39.4%** |
 | **Average Tool Calls** | 8.3 | 5.3 | **-36.3%** |
 
-These results vindicate the core hypothesis!
+**Adding Claude Context cut average token use by 39.4%.** The agent used 44,449 tokens per task, down from 73,373. That's a difference of 28,924 tokens. It also made about three fewer tool calls per task.
 
-**Key findings:**
-Massive efficiency gains: **Claude Context slashes token consumption by 39.4%—that's 28,924 fewer tokens per task—while cutting tool calls by over one-third.**
+The two F1 scores agree to two decimal places. As the examples below show, that average hides differences on individual tasks.
 
-### Real-World Impact
+### What that means in practice
 
-**Dramatic cost reduction:**
-That 39.4% token savings translates directly to your wallet. Heavy AI coding tool users could save hundreds of dollars monthly in API costs.
+The savings on an API bill depend on the model, the mix of input and output tokens, and how many tasks you run. For a heavy user, the difference could add up to hundreds of dollars a month. To estimate it for your own workload, apply your model's rates to the tokens you save across a month of tasks.
 
-**Lightning-fast performance:**
-Fewer tokens + fewer API calls = dramatically faster responses. Tasks that previously took 5 minutes now complete in 3.
+If a five-minute task took three minutes, that would be a 40% drop in elapsed time. I'd need to time the runs to know whether the token savings translated into that much of a speedup.
 
-**Surgical precision:**
-When every token counts, pinpoint accuracy means AI gets the exact context it needs to deliver superior solutions.
+## Two searches from the execution logs
 
-## Dissecting the Failures: Where grep Breaks Down
+The averages hide two different outcomes. In the Django task, the two runs found different files. In the xarray task, they had the same hit rate, but one took a much longer route.
 
-Numbers tell part of the story, but the real insights emerge from examining actual failure modes. Let's dive deep into the execution logs to understand exactly why grep stumbles where semantic search excels.
+### Case 1. Finding the ISO year lookup in Django
 
-I've selected two representative cases that showcase the fundamental differences between these approaches.
-
-### Case 1: Django YearLookup Bug
-
-Issue address: https://github.com/django/django/pull/14170
+Issue details at https://github.com/django/django/pull/14170
 
 > **Problem description:**
-> In Django framework, `YearLookup` query optimization breaks `__iso_year` filtering functionality. When using the `__iso_year` filter, the `YearLookup` class incorrectly applies standard BETWEEN optimization, which works for calendar years but not for ISO week-numbering years.
+> Django applied the `YearLookup` optimization for calendar years to `__iso_year` as well. The `BETWEEN` bounds can be wrong because an ISO week-numbering year can start or end on a different date from the calendar year.
 >
 > ```python
 > # This should use EXTRACT('isoyear' FROM ...) but incorrectly uses BETWEEN
@@ -120,7 +92,7 @@ Issue address: https://github.com/django/django/pull/14170
 > # Should be: WHERE EXTRACT('isoyear' FROM "start_date") = 2020
 > ```
 
-**Baseline grep method process log analysis:**
+**Baseline search**
 
 ```log
 🔧 directory_tree()
@@ -138,9 +110,9 @@ Issue address: https://github.com/django/django/pull/14170
 ⚙️ Modified multiple registration statements, but this is the wrong solution direction
 ```
 
-**Fatal flaw:** grep got distracted by superficial matches (ExtractIsoYear registration) instead of identifying the actual culprit (YearLookup optimization logic).
+The agent searched for `ExtractIsoYear`. That turned up imports and registrations, and it edited the registration code in `datetime.py`. The bug was in the optimization applied by `YearLookup`.
 
-**Claude Context method process log analysis:**
+**Search with Claude Context**
 
 ```log
 🔧 search_code('YearLookup')
@@ -156,19 +128,18 @@ Issue address: https://github.com/django/django/pull/14170
 ⚙️ Successfully modified core optimization logic, added ISO year handling
 ```
 
-**Bullseye precision:** **Semantic search instantly recognized "YearLookup" as the central concept and pinpointed the exact class requiring modification.**
+This time the agent queried `YearLookup`. The first two snippets pointed to `YearExact` and its base class in `django/db/models/lookups.py`. The agent could inspect the relevant logic immediately.
 
-**Efficiency comparison:**
-- Baseline method: 8 tool calls, consumed 130,819 tokens, **0% hit rate**
-- Claude Context: 3 tool calls, consumed 9,036 tokens, **50% hit rate**
-- **Saved 93% of tokens!**
+The query itself changed between runs, so the example shows how the two searches unfolded. It doesn't tell us what `grep` would have returned for `YearLookup`.
 
-### Case 2: Xarray swap_dims Bug
+The baseline used 130,819 tokens in 8 calls and had a 0% hit rate. With Claude Context, the agent used 9,036 tokens in 3 calls and hit 50% of the target files. That's a 93% drop in token use for this task.
 
-Issue address: https://github.com/pydata/xarray/pull/6938
+### Case 2. Tracking a change to the original array in xarray
+
+Issue details at https://github.com/pydata/xarray/pull/6938
 
 > **Problem description:**
-> Xarray library's `.swap_dims()` method unexpectedly modifies the original object, violating immutability expectations. In certain cases, `.swap_dims()` modifies the original object instead of returning a new object.
+> In xarray, calling `swap_dims()` could change the original object. In this example, the second call changes a dimension on `ds2` even though the caller never assigns the return value.
 >
 > ```python
 > import numpy as np
@@ -187,7 +158,7 @@ Issue address: https://github.com/pydata/xarray/pull/6938
 > # ds2['lev'] now has dimension 'lev' instead of 'z'
 > ```
 
-**Baseline grep method process log analysis:**
+**Baseline search**
 
 ```log
 🔧 list_directory('repo__pydata__xarray')
@@ -209,9 +180,9 @@ Issue address: https://github.com/pydata/xarray/pull/6938
 ⚙️ Result: Read lines 3601-3640 showing rename_dims method
 ```
 
-**Death by a thousand cuts:** **grep wasted cycles on unfocused directory traversals and file reads instead of zeroing in on the relevant implementation.**
+The text search found 21 matches, including the method definition at line 2044 of `dataarray.py`. Look at the next read. It ended at line 2040, four lines short of that definition.
 
-**Claude Context method process log analysis:**
+**Search with Claude Context**
 
 ```log
 🔧 search_code('.swap_dims()')
@@ -228,35 +199,29 @@ Issue address: https://github.com/pydata/xarray/pull/6938
 ⚙️ Successfully modified file, ensured no modification of original DataArray
 ```
 
-**Laser focus:** **Semantic search cut straight to the `swap_dims()` implementation and grasped the functional context instantly.**
+The search for `.swap_dims()` returned examples of the method in use, including two tests. The agent went on to edit `dataset.py` and `dataarray.py`.
 
-**Efficiency comparison:**
-- Baseline method: 11 tool calls, consumed 41,999 tokens, 50% hit rate
-- Claude Context: 3 tool calls, consumed 15,826 tokens, 50% hit rate
-- **Saved 62% of tokens!**
+Both runs had a 50% hit rate. The baseline used 41,999 tokens across 11 tool calls. With Claude Context, the agent used 15,826 tokens across 3 calls, a 62% reduction.
 
-## Workflow Comparison of Both Methods
+This case is the one I find most useful. The baseline had already found the right method name. The agent still spent tokens figuring out which match to read and how much of the file to open.
 
-Let's use flowcharts to visually compare the differences between the two methods:
+## Comparing the search paths
 
-### Baseline grep Method Workflow
+The diagrams show where the agent went back to the filesystem for more context.
+
+### Baseline
 ![Baseline grep Method Workflow](https://zc277584121.github.io/images/cc-evaluation/baseline-grep-workflow.png)
 
 
-### Claude Context Semantic Search Workflow
+### With Claude Context
 ![Claude Context Semantic Search Workflow](https://zc277584121.github.io/images/cc-evaluation/claude-context-workflow.png)
 
 
-## The Science Behind the Success
+## Where the extra tokens go
 
-Witnessing these dramatic performance differences raises an obvious question: what makes semantic search so devastatingly effective?
+A search for a known identifier is hard to beat with `grep`. The trouble starts when the issue describes the behavior and the agent has to guess what the developer named it.
 
-### grep's Three Achilles' Heels
-
-**Information avalanche**
-Modern codebases contain tens of thousands of files. grep unleashes hundreds of matches—99% pure noise. The AI drowns in irrelevant results, unable to distinguish signal from static.
-
-**Semantic blindness**
+Take these two functions. A literal search for `calculate_total_price` finds the first one. If the codebase uses the second name, the agent needs another query.
 ```python
 # grep finds this easily
 def calculate_total_price():
@@ -267,38 +232,22 @@ def compute_final_cost():
     pass
 ```
 
-**Contextual amnesia**
-grep sees only isolated matching lines—it's completely oblivious to function purpose, class hierarchy, or dependency relationships.
+A broad query can create the opposite problem. In a repository with tens of thousands of files, a common word may have hundreds of matches. Even if 99% of the matches are irrelevant, the agent has to work out which ones to skip. A matching line alone may tell it very little about the enclosing class or the callers.
 
-### Claude Context's Triple Advantage
+Claude Context ranks chunks by similarity to the query and returns the surrounding code with each match. That gives the agent a chance to recognize what a function does even if its name is unfamiliar. It can also rule out an irrelevant match without opening a separate file.
 
-**Intelligent prioritization**
-Vector similarity automatically surfaces the most relevant code first. No more needle-in-haystack searching—the AI gets exactly what it needs, when it needs it.
+Either mechanism could explain some of the reduction in tool calls. The experiment measured their combined effect.
 
-**Conceptual reasoning**
-Semantic understanding transcends superficial naming differences. Like an experienced developer, it recognizes functional similarity regardless of variable names or coding style.
+## What I'd take from the experiment
 
-**Rich contextualization**
-Every search result comes with comprehensive surrounding context, enabling instant comprehension of purpose, relationships, and architectural position.
+The number I keep coming back to is 28,924. That's how many tokens the agent saved on an average task, even though the two F1 scores were the same.
 
-## Lessons Learned
+I'd still reach for `grep` when I know the exact symbol. I'd reach for semantic search when I've read several matching files and still can't tell which one is responsible for the behavior.
 
-This journey from initial concept to data-driven validation has reinforced some fundamental truths:
+These results cover 30 tasks that each required two file changes. I'd want to try a wider range of repositories and task sizes before assuming the same savings elsewhere.
 
-**Genuine innovation solves real problems—it doesn't just showcase clever technology.**
+***
 
-**True value delivers measurable improvements—not just compelling narratives.**
+[Claude Context on GitHub](https://github.com/zilliztech/claude-context)
 
-That 39.4% token reduction represents far more than a benchmark victory:
-- Hundreds of dollars saved monthly for professional developers
-- Hours reclaimed from tedious code archaeology  
-- Democratized access to AI-powered development tools
-
-The community's skepticism sharpened Claude Context's edge. User feedback transformed a proof-of-concept into a production-ready solution.
-
-This face-off proves an eternal truth: **In technology, data trumps dogma every single time.**
-
----
-**Project address:** https://github.com/zilliztech/claude-context
-
-**Experiment details:** Complete experimental data, code, and reproduction methods are openly available in the project's `evaluation/` directory.
+The project's `evaluation/` directory contains the data, code, and instructions for reproducing the experiment.

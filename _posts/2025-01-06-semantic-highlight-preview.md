@@ -4,199 +4,119 @@ title: "What is a Semantic Highlight Model?"
 categories: RAG
 ---
 
-## What is Traditional Highlighting?
+## How keyword highlighting works
 
-Let me start with a familiar scenario.
-
-When you search for "raincoat" on an e-commerce platform, the word "raincoat" in the returned product titles will be highlighted to indicate the matched query term.
+Search for "raincoat" on a shopping site and you'll usually see the word "raincoat" highlighted in the product titles. It's an easy way to see why each item matched.
 
 ![E-commerce search highlight example](https://zc277584121.github.io/images/highlight-preview/e-commerce-search.png)
 
-This is traditional search highlighting.
+A search engine such as Elasticsearch finds the matching terms in each result and wraps them in tags, often `<em>`. The site can then style those words in a different color.
 
-The technology behind it is simple: databases (like Elasticsearch) find where the query terms appear when returning results, wrap them with special tags (usually `<em>` tags), and the frontend parses and renders them in a highlighted color.
+This works well when I know the word I'm looking for. It works less well when I'm looking for an answer.
 
-The core logic of this highlighting is **keyword matching**. Whatever you search for, the system highlights exactly that. It's like a student using a highlighter pen—wherever the keyword appears gets highlighted.
+## When the answer uses different words
 
-Simple, but also quite mechanical.
+### Product search
 
-## Limitations of Traditional Highlighting
+Suppose I ask, "How fast is this iPhone?" A listing might mention an A15 Bionic chip, a benchmark score above one million, and smooth performance in everyday use. The description tells me quite a bit about speed without ever using the word "fast."
 
-The problems with traditional highlighting manifest differently across various scenarios. Let me examine this from three levels:
+A literal match might highlight the product name and skip the part I wanted to read.
 
-### Scenario 1: E-commerce Search
+### Retrieval for question answering
 
-When a user searches "How is iPhone performance?", the system can only highlight the words "iPhone" and "performance."
+Say I ask a retrieval-augmented generation (RAG) system, "How can I speed up my Python code?" A vector search finds the right technical guide. A keyword highlighter picks out "Python" and "code" throughout the page.
 
-But if the product details say: "Powered by A15 Bionic chip, benchmark scores exceeding 1 million, smooth daily use with no lag"—this clearly answers the performance question, yet because the word "performance" doesn't appear, nothing gets highlighted.
+The two sentences I'd like to see are "Use vectorized NumPy operations in place of loops" and "Avoid creating the same object on every iteration." Neither repeats the terms the highlighter picked out. I still have to read the guide to find them.
 
-Users have to read the entire text themselves to determine if this is the information they want.
+### Searches run by an agent
 
-### Scenario 2: RAG Retrieval
+An agent may break my request into several questions before it starts searching. That puts another step between my words and the evidence I need.
 
-The problem becomes more pronounced.
+If I ask for an analysis of recent market trends, the agent might start with a much longer query.
 
-When a user asks: "How to improve Python code execution efficiency?", the system retrieves a technical document from the vector database.
+> "Retrieve Q4 2024 consumer electronics industry sales data, year-over-year growth rates, major competitor market share changes, and supply chain cost fluctuations."
 
-Traditional highlighting can only mark words like "Python," "code," "execution," and "efficiency."
+A keyword highlighter might flag every mention of "2024" or "sales data." Two of the most useful findings could easily go unmarked.
 
-But the truly useful content might be: "Use numpy vectorized operations instead of loops" or "Avoid repeatedly creating objects inside loops."
+- "The iPhone 15 series drove the market recovery."
+- "Chip shortages pushed costs up by 15%."
 
-These sentences semantically answer the question completely, but contain none of the query terms, so traditional highlighting marks nothing.
+For a person, the cost of all those missed passages is reading time. An agent has to spend part of its context window on the surrounding text.
 
-Users looking at the long retrieved document have to read sentence by sentence to find the answer. Poor experience.
+## Semantic highlighting
 
-### Scenario 3: AI Agents
-
-The problem becomes even more challenging.
-
-Agent search queries are often not the user's original question, but complex instructions after reasoning and decomposition.
-
-For example, when a user asks "Help me analyze recent market trends," the Agent might generate a query like: "Retrieve Q4 2024 consumer electronics industry sales data, year-over-year growth rates, major competitor market share changes, and supply chain cost fluctuations."
-
-Such long queries contain multiple dimensions of information needs with intricate semantic relationships.
-
-Traditional highlighting can only mechanically mark literally matching words like "2024," "sales data," and "growth rates."
-
-But truly valuable analytical conclusions—"iPhone 15 series drove overall market recovery" or "chip supply shortages led to a 15% cost increase"—might not match any keywords.
-
-Agents need to quickly locate truly useful information from massive retrieval results; traditional highlighting simply cannot handle this.
-
-**In summary**: The core problem of traditional highlighting is **focusing on literal matches, not semantic meaning**. From simple e-commerce searches to RAG retrieval to AI Agents' complex queries, this problem becomes increasingly severe.
-
-## Semantic Highlight: Understanding Meaning
-
-Semantic Highlight is designed to solve this problem.
-
-It no longer mechanically matches keywords but **understands semantics**. When a user asks "How is iPhone performance?", even if the text doesn't contain the word "performance," as long as it semantically answers the question (like mentioning chips, benchmarks, or smoothness), it will be highlighted.
+I wanted the highlighter to score each sentence against the question. In the iPhone example, it should pick out the chip and the benchmark score even if the product description never mentions speed.
 
 ![Traditional Highlight vs Semantic Highlight](https://zc277584121.github.io/images/highlight-preview/traditional_vs_semantic_highlight.png)
 
-In the AI era, this need is relatively easy to implement, but cost and efficiency must be considered.
+I could ask a large language model to pick the sentences. The problem is how often I'd have to ask. Every search can return several passages, and the user is already waiting for the results.
 
-This requires a **lightweight AI model**. Why lightweight? Because highlighting is a high-frequency operation—every search requires annotation. Calling large models would mean high latency and costs, making it completely impractical.
+My target was a model small enough to run on the search server, a few hundred megabytes in size, with inference measured in milliseconds. I also needed it to work in both Chinese and English.
 
-So I need a **small and fast model**—typically a few hundred MB in size, with millisecond-level inference speed, deployable on search servers for real-time computation.
+## Models I tried
 
-Now the question: Are there ready-made Semantic Highlight models available?
+### OpenSearch
 
-## The Dilemma of Existing Models
-
-The answer is yes, but each has its own problems.
-
-### OpenSearch's Model: Small Window, Poor Generalization
-
-OpenSearch released a model specifically for semantic highlighting this year: `opensearch-semantic-highlighter-v1`.
+OpenSearch released a dedicated semantic highlighter this year, `opensearch-semantic-highlighter-v1`.
 
 ![OpenSearch Semantic Highlighter](https://zc277584121.github.io/images/highlight-preview/opensearch_page.png)
 
-But it has two fatal issues.
+Its BERT encoder accepts up to 512 tokens, roughly 300 to 400 Chinese characters or 400 to 500 English words. Product pages and technical guides can easily run past a thousand words. If I truncate a guide to fit, the answer may be in the part I cut off.
 
-The first is its **small context window**. This model is based on BERT architecture and can only handle a maximum of 512 tokens. That translates to about 300-400 Chinese characters or 400-500 English words.
+I also wanted the model to work on material unlike the examples it saw during training. A model trained on news, for example, might struggle with customer reviews. In my earlier tests, the OpenSearch model's F1 dropped from 0.72 on in-domain data to 0.46 on out-of-domain data.
 
-In real scenarios, a product details page or technical document often exceeds a thousand words.
+For my use case, there was a simpler reason to keep looking. The model didn't support Chinese.
 
-The model can only see a small portion at the beginning; the rest is truncated.
+### Provence and XProvence
 
-It's like asking someone to judge the key points of an entire article after reading only the first two paragraphs—completely unrealistic.
-
-The second is poor **out-of-domain generalization**.
-
-What is out-of-domain? Simply put, it's data types the model hasn't seen during training.
-
-For instance, if a model is trained on news data and then used to annotate e-commerce reviews, performance drops significantly.
-
-In my previous article's experiments, I found the OpenSearch model achieved an F1 of 0.72 on in-domain data but dropped to 0.46 on out-of-domain data.
-
-This instability is dangerous in practical applications.
-
-More critically, **it doesn't support Chinese**.
-
-### Provence/XProvence: Mediocre Performance, License Restrictions
-
-Naver's Provence series is another option. It's a model specifically trained for Context Pruning, whose principles I discussed in my previous article.
+Naver trained Provence for context pruning. A pruner selects the sentences to send to a language model. A highlighter can use those same predictions to decide what to mark on the page.
 
 ![Provence](https://zc277584121.github.io/images/highlight-preview/provence_page.png)
 
-Although it handles Context Pruning tasks, Context Pruning and Semantic Highlight follow identical technical approaches—both are based on semantic matching to find the most relevant parts and exclude irrelevant ones. Therefore, the Provence series can also be used for Semantic Highlight tasks.
+Provence worked well in English. Its multilingual counterpart, XProvence, supports more than a dozen languages, including Chinese, Japanese, and Korean. It looked like the closest fit.
 
-Provence itself is an English model with decent performance. XProvence is its multilingual version, supporting over a dozen languages including Chinese, Japanese, and Korean. To meet my bilingual needs, XProvence might seem like a consideration.
+In the English evaluations I looked at, XProvence trailed Provence slightly. I also wanted to know how well it handled Chinese. The list of supported languages gave me no sense of how much Chinese text the model had seen during training.
 
-But there are several issues:
+There's a further trade-off between pruning and highlighting. When I prune a passage for an LLM, I'd sooner keep an extra sentence than risk losing a detail the model needs. When I highlight a page for a reader, I want to be selective. A page that's half yellow is hard to scan.
 
-**First, XProvence underperforms Provence on English**.
+The license settled the question for my project. Both models use CC BY-NC 4.0, which rules out commercial use.
 
-Multilingual models struggle to excel in all languages.
+### Open Provence
 
-From evaluation data, XProvence performs slightly weaker than Provence on English datasets. For me, English scenarios are equally important.
-
-**Second, Chinese might be an "add-on"**.
-
-XProvence supports over a dozen languages, with Chinese being just one. 
-
-In multilingual training, the data amount for each language isn't particularly large. It's like a pot of porridge—the more ingredients you add, the less taste each has.
-
-**Third, there are subtle differences between Pruning and Highlighting tasks**.
-
-The Provence series was trained for Context Pruning. The pruning strategy is "better to keep more than miss anything," because if key information is missed, the LLM can't answer.
-
-But Semantic Highlight emphasizes precision. I want to highlight the core sentences, not mark half the article in yellow.
-
-**Fourth, licensing issues**. Provence and XProvence use the **CC BY-NC 4.0 license**, which prohibits commercial use.
-
-### Open Provence: Lacks Chinese Support
-
-I discovered a treasure project: **Open Provence**
+I found the training code I needed in **Open Provence**.
 
 ![Open Provence](https://zc277584121.github.io/images/highlight-preview/openprovence_page.png)
 
-This project fully reproduces Provence's training code. It includes not only training scripts but also data processing and evaluation tools, and even provides pre-trained models of different scales.
+The project reproduces the Provence training pipeline and includes tools for data preparation and evaluation, along with pretrained models in several sizes. Its MIT license suited my project.
 
-More importantly, it's completely open source with an **MIT license**, safe for commercial projects.
+The available models covered English and Japanese. I'd have to add Chinese myself.
 
-But the problem: **Open Provence only supports English and Japanese, no Chinese**.
+### Deciding to train a bilingual model
 
-### My Choice: Train a Bilingual Model Myself
+I needed a model that could handle long documents in both languages, adapt to unfamiliar topics, and select just a few sentences for display. I also wanted to distribute it under a permissive license such as MIT or Apache 2.0.
 
-Overall, no existing model can simultaneously meet these requirements:
-- Strong in both Chinese and English
-- Large enough context window
-- Good out-of-domain generalization
-- Good performance in Semantic Highlight scenarios
-- Friendly license (MIT or Apache 2.0)
-
-Since no suitable model exists on the market, I'll train one myself.
+Open Provence gave me a way to train that model without writing the entire pipeline from scratch.
 
 ## My Training Approach
 
-Training a model in this scenario isn't difficult; what's difficult is training a good model that overcomes all the above problems, meets my needs, and achieves near-SOTA performance.
-
-My core approach: **Use LLM to annotate high-quality datasets, train rapidly based on open-source frameworks**.
-
-The key is data construction. I have the LLM (Qwen3 8B) output its complete reasoning process during annotation. The annotation workflow roughly follows:
+Most of my work went into the labels. For each question and document, I asked Qwen3 8B to select the sentences that supplied the answer and explain its choices.
 
 ![LLM Annotation Flow](https://zc277584121.github.io/images/highlight-preview/llm_annotation_flow.png)
 
-This approach has three benefits:
-1. **Higher annotation quality**: The model thinks before answering, essentially self-checking
-2. **Observable and debuggable**: I can see the reasoning process and adjust when problems are found
-3. **Data reusability**: With the reasoning process, I have references for future re-annotation
+Keeping the explanation alongside the labels helped in two ways. I could inspect a questionable annotation and see why the model chose that sentence. If I later repeated the annotation with a different model, I'd have a record of how the original decision was made. I also wanted the model to check its choices as it worked through the question.
 
-Ultimately, I constructed **1M+ (million-scale) bilingual training samples**, split evenly between Chinese and English.
+I ended up with **more than a million training examples**, split evenly between Chinese and English.
 
-Based on BGE-M3 Reranker v2 (0.6B parameters, 8192 token window) as the base model, using Open Provence's training framework, I trained for 3 epochs on 8 A100 GPUs, completing in about 5 hours.
+I started with BGE-M3 Reranker v2, a 0.6B-parameter model with an 8,192-token context window. Using the Open Provence training pipeline, I ran three epochs on eight A100 GPUs. Training took about five hours.
 
-More technical details about training (why use reasoning mode, how to select the base model, dataset construction process, etc.) will be elaborated in my next article.
+I'll cover the choice of base model, the annotation process, and the dataset in more detail in a follow-up post.
 
-## Evaluation Results: Achieving SOTA Performance
+## Evaluation on English and Chinese documents
 
-I compared different models' performance across multiple datasets, including:
-- English multi-span QA dataset (multispanqa)
-- Wikipedia out-of-domain dataset (wikitext2)
-- Chinese multi-span QA dataset (multispanqa_zh)
-- Chinese version of Wikipedia out-of-domain dataset (wikitext2_zh)
+I compared the bilingual model with Open Provence, Naver's Provence and XProvence, and the OpenSearch semantic highlighter. The evaluation covered four datasets.
 
-Evaluated models include the Open Provence series, Naver's Provence/XProvence series, OpenSearch's semantic-highlighter, and my trained bilingual model.
+- Multi-span question answering in English (`multispanqa`) and Chinese (`multispanqa_zh`)
+- Out-of-domain Wikipedia passages in English (`wikitext2`) and Chinese (`wikitext2_zh`)
 
 **English Datasets**
 
@@ -206,20 +126,20 @@ Evaluated models include the Open Provence series, Naver's Provence/XProvence se
 
 ![Average F1 on Chinese datasets](https://zc277584121.github.io/images/highlight-preview/avg_f1_chinese.png)
 
-As you can see, in bilingual evaluation, my model's average F1 achieved SOTA performance, surpassing all previous models and solutions, and significantly outperforming the XProvence series models on Chinese test evaluations.
+My model had the highest average F1 among the models I tested across the two languages. The gap with XProvence was especially noticeable on the Chinese datasets.
 
-More importantly, **my model achieves balance between Chinese and English**, which other models struggle to do:
-- Open Provence only supports English
-- XProvence underperforms Provence on English
-- OpenSearch doesn't support Chinese and has poor generalization
+What mattered to me was being able to use the same model for both languages. The English-only alternatives couldn't cover the Chinese queries, and I didn't want to give up English accuracy to add Chinese support.
 
-## Real-World Case: Precisely Identifying Core Sentences
+## A screenplay and the play that inspired it
 
-Beyond benchmark scores, let me show a more interesting example to intuitively demonstrate my model's performance in practical applications.
+One example shows why I wanted to look beyond average F1. The passage names both the writers of a film and the author of the play it was based on.
 
-**Question**: "Who wrote The Killing of a Sacred Deer"
+**Question**
 
-**Text** (5 sentences total):
+"Who wrote The Killing of a Sacred Deer?"
+
+**Passage** (5 sentences)
+
 ```
 1. The Killing of a Sacred Deer is a 2017 psychological horror film directed by Yorgos Lanthimos,
    with a screenplay by Lanthimos and Efthymis Filippou.
@@ -235,11 +155,9 @@ Beyond benchmark scores, let me show a more interesting example to intuitively d
 5. He introduces the boy to his family, who then mysteriously fall ill.
 ```
 
-**Correct Answer**: Sentence 1 (explicitly states "screenplay by Lanthimos and Efthymis Filippou")
+Sentence 1 credits the screenplay to Lanthimos and Efthymis Filippou. Sentence 3 mentions Euripides, who wrote the play. Both sentences are about authorship, but only the first answers the question about the film.
 
-This example has a trap: Sentence 3 mentions "Euripides" wrote the original play. But the question asks "who wrote **the film** The Killing of a Sacred Deer," and the answer should be the **film's screenwriters**, not the Greek playwright from thousands of years ago.
-
-**Model Performance**:
+**Sentences selected by each model**
 
 | Model | Found Correct Answer | Prediction |
 |------|---------------------|-----------|
@@ -247,55 +165,37 @@ This example has a trap: Sentence 3 mentions "Euripides" wrote the original play
 | XProvence v1 | ✗ | Only selected sentence 3, **missed correct answer** |
 | XProvence v2 | ✗ | Only selected sentence 3, **missed correct answer** |
 
-**Key Sentence Score Comparison**:
+**Relevance scores**
 
 | Sentence | My Model | XProvence v1 | XProvence v2 |
 |---------|---------|-------------|-------------|
 | Sentence 1 (film screenplay, **correct answer**) | **0.915** | 0.133 | 0.081 |
 | Sentence 3 (original play, distractor) | 0.719 | **0.947** | **0.802** |
 
-This result is very interesting:
+Both versions of XProvence ranked the sentence about Euripides highest, with scores of 0.947 and 0.802. Lowering the selection threshold from 0.5 to 0.2 still wouldn't have surfaced the screenplay credit. Its scores were just 0.133 and 0.081.
 
-**XProvence's Problem**:
-- Strongly attracted by "Euripides" and "play," giving sentence 3 near-perfect scores (0.947 and 0.802)
-- Completely ignores the real answer (sentence 1), giving extremely low scores (0.133 and 0.081)
-- Even lowering the threshold from 0.5 to 0.2, it still can't find the correct answer
+My model gave the screenplay credit 0.915 and the sentence about the play 0.719. At a threshold of 0.5 it selected both. That matters if you're building a highlighter. The right answer came first, but the reader still saw an extra sentence about the wrong writer.
 
-**My Model's Performance**:
-- Gives the correct answer (sentence 1) a high score of 0.915, clearly identifying "film screenwriters"
-- Also gives sentence 3 some score (0.719), because it does mention information related to "play"
-- But the distinction is very clear: 0.915 vs 0.719, a gap approaching 0.2
+I'll share more examples and a fuller evaluation in a follow-up.
 
-This example demonstrates my model's core advantage: **understanding the true intent of questions, not simple keyword matching**.
+## Trying the preview
 
-The question "Who wrote The Killing of a Sacred Deer," in the context of a film encyclopedia, clearly asks about the film's screenwriters. Although the text contains both "film screenwriters" and "original play" information, my model accurately understands which one the user actually wants.
-
-More detailed evaluation reports and case analyses will be published subsequently.
-
-## Conclusion
-
-I've now open-sourced the preview version weights of my model on Hugging Face, allowing everyone to start using it early. The address is:
+I've published the preview weights on Hugging Face.
 
 https://huggingface.co/zilliz/semantic-highlight-bilingual-pre
 
-Feel free to try it out and provide feedback anytime.
+If you try it, I'd be interested in examples where the model highlights a plausible sentence but misses the one that answers your question.
 
-Additionally, I'm working on turning the model inference into a service, integrating and deploying it to Milvus as a Semantic Highlight interface. This will be available soon.
+I'm working on serving the model through Milvus. Suppose a RAG query brings back five documents, each several hundred words long. I'd like to be able to scan the highlighted passages and tell whether the retriever found the evidence I needed. That would make it easier to decide whether to debug retrieval or look at what the generator did with the evidence.
 
-Imagine this scenario:
+I expect that kind of inspection to become a routine part of search and RAG systems.
 
-You ask a technical question in a RAG system, and Milvus retrieves 5 documents, each several hundred words long. Now you don't have to read each one—the system directly highlights the most relevant sentences, and you can see where the answer is at a glance.
+***
 
-This not only improves user experience but also makes it easier for developers to debug and optimize, directly seeing retrieval quality and which sentences are truly useful.
+**Related links**
 
-I believe Semantic Highlight will become a standard feature in next-generation search and RAG systems.
-
----
-
-**Related Links:**
 - Open Provence Project: https://github.com/hotchpotch/open_provence
 - Provence Paper: https://arxiv.org/abs/2501.16214
 - XProvence Model: https://huggingface.co/naver/xprovence-reranker-bgem3-v1
 - OpenSearch Semantic Highlighter: https://huggingface.co/opensearch-project/opensearch-semantic-highlighter-v1
 - Milvus: https://milvus.io
-

@@ -4,33 +4,27 @@ title: "Claude Code's Memory System Is More Primitive Than You Think"
 categories: AI-Coding
 ---
 
-Claude Code's source code leaked recently — an extra `.map` file in the npm package exposed 512,000 lines of TypeScript. After digging through the code, our conclusion: Claude Code's memory system is surprisingly primitive.
+An extra `.map` file in a recent Claude Code npm package exposed 512,000 lines of TypeScript. When we looked through the source, I was curious about one part in particular. What would Claude remember if I came back to a project three months later?
 
-It does a fair amount of work — multiple layers, even a mechanism that lets the agent "dream" to consolidate memories. Sounds sophisticated. But peel it open and you find an agent trapped in its own sandbox. Memory can't leave, and it doesn't last long.
+There's a surprising amount of code devoted to taking notes and keeping them tidy. Claude can even "dream" about past sessions. The part that still feels primitive to me is finding a particular detail again, especially if I've switched to another coding agent in the meantime.
 
-Let's break it down layer by layer.
+## Layer 1. The rules in CLAUDE.md
 
-## Layer 1: CLAUDE.md — Rules You Write for the Agent
+I can put coding conventions, architecture notes, test commands, and deployment instructions in `CLAUDE.md` at the project root. It's also a good place for a rule like "don't touch anything in the legacy directory."
 
-`CLAUDE.md` is a Markdown file you create and place in your project root. It can contain anything you want Claude to remember: code style conventions, architecture notes, test commands, deployment workflows, even "don't touch anything in the legacy directory."
+Claude Code loads the whole file at the start of each session. In my experience it follows the instructions more reliably when I keep the file short.
 
-Every session, Claude Code loads the entire file into context. Shorter files get followed better.
+The project file is one of three scopes. Personal instructions go in `~/.claude/CLAUDE.md`, and organizations can supply instructions through enterprise settings. All three depend on someone deciding ahead of time what to write down.
 
-It supports three scopes: project-level `CLAUDE.md` in the project root, personal-level at `~/.claude/CLAUDE.md`, and organization-level in enterprise configs. You write it, Claude reads it. You don't write it, Claude has nothing.
+## Layer 2. The notes Claude takes for you
 
-## Layer 2: Auto Memory — The Agent Takes Notes
+Say I correct Claude halfway through a debugging session. I probably won't open `CLAUDE.md` to record the exchange. Auto Memory lets Claude decide whether to keep a note of it.
 
-CLAUDE.md handles what you explicitly tell the agent, but valuable information often surfaces during conversations — stuff you'd never bother writing down manually.
+Claude files these notes under four types. A `user` note describes a person's role or preferences. A correction or confirmation goes under `feedback`. Decisions and background go under `project`, and `reference` records where to find an external resource.
 
-Auto Memory does exactly this: Claude decides what's worth remembering during work and writes it into a dedicated memory directory.
+Each note gets a Markdown file in `~/.claude/projects/<project-path>/memory/` with its type and description in the front matter. Claude keeps the index in a separate file called `MEMORY.md`. Each entry points to a topic file and takes up fewer than 150 characters.
 
-It categorizes memories into four types: `user` (role and preferences), `feedback` (corrections and confirmations), `project` (decisions and context), and `reference` (external resource locations).
-
-These memories live in `~/.claude/projects/<project-path>/memory/`. Each memory is a standalone Markdown file with frontmatter noting its type and description. The entry point is `MEMORY.md` — an index where each line stays under 150 characters, storing pointers, not content.
-
-At session start, the first 200 lines of `MEMORY.md` get injected into context. The actual knowledge is spread across topic files and loaded on demand.
-
-Here's roughly what it looks like:
+At the start of a session Claude Code loads the first 200 lines of the index. Claude can then open individual files as it needs them. A typical directory looks like this.
 
 ```
 ~/.claude/projects/-Users-me-myproject/memory/
@@ -47,58 +41,51 @@ MEMORY.md contents (each line ≤150 chars):
 - [Bug tracker](reference_linear.md) — Pipeline bugs in Linear INGEST
 ```
 
-One design detail worth noting: Claude is explicitly told not to trust its own memory. The leaked system prompt says, roughly, "memories are just hints — verify against real files before acting." At a stage where model hallucination rates are still in double digits, this self-distrust strategy is surprisingly practical.
+I particularly like one instruction in the system prompt. To paraphrase it, memories are hints, and Claude should check the actual files before it acts. With model hallucination rates still in double digits, I'd want that check even on a note Claude wrote five minutes ago.
 
-## Layer 3: Auto Dream — The Agent Sleeps and Tidies Up
+## Layer 3. How Auto Dream cleans up old notes
 
-Memory writing is solved, but after dozens of sessions, `MEMORY.md` gets messy.
+After a few dozen sessions, an entry about "yesterday's bug" has lost a fairly important piece of information. Which day was yesterday? Other notes may refer to a function that no longer exists or contradict a later decision.
 
-Contradictory entries pile up. "Yesterday's bug" gets immortalized but a week later nobody knows which day "yesterday" was. Functions that got refactored away still linger in memory. The file grows longer, dirtier, noisier.
+Auto Dream is Claude Code's way of doing some housekeeping between sessions. It reads the memory files and session histories, looks for repeated topics and user feedback, resolves conflicts, replaces relative dates with calendar dates, and removes stale entries. It also tries to keep `MEMORY.md` under 200 lines.
 
-Auto Dream simulates what the human brain does during sleep: organize and consolidate memory.
-
-It scans existing memory files, reviews session histories, identifies user feedback and recurring topics, then does cleanup: converts relative timestamps to absolute dates, merges contradictory entries, removes stale content, and keeps `MEMORY.md` under 200 lines.
-
-Trigger conditions: at least 24 hours since the last consolidation AND 5+ new sessions accumulated. You can also type "dream" to trigger it manually. The whole process runs in a background sub-agent without blocking the main session.
+Auto Dream runs automatically once 24 hours have passed since the last consolidation and there are at least 5 new sessions. You can also type "dream" to start one manually. A subagent does the work in the background while the main session continues.
 
 ![Auto Dream Consolidation](https://zc277584121.github.io/images/claude-code-memory-vs-memsearch/agent-autodream-consolidation.png)
 
-## Layer 4: KAIROS — Unreleased Ambitions Hidden in the Leaked Code
+## Layer 4. KAIROS, an unreleased background mode
 
-The first three layers are shipped or in gradual rollout. The leaked code reveals something bigger.
+The first three layers have shipped or are rolling out. The fourth turned up in the source under the name KAIROS, which appears more than 150 times. It's behind a compile-time feature flag and hasn't appeared in a public release.
 
-KAIROS appears over 150 times in the source. It's a background daemon mode designed to turn Claude Code from a passive tool into an autonomous observer.
+KAIROS looks like an experiment in running Claude Code as a background daemon. It keeps an append-only log of observations, decisions, and actions. At regular intervals a `<tick>` signal prompts it to decide whether to act or stay quiet. It defers work that would block the user for more than 15 seconds.
 
-KAIROS maintains append-only log files, continuously recording observations, decisions, and actions. It receives `<tick>` signals at fixed intervals and decides whether to act proactively or stay quiet. There's a 15-second blocking budget — any operation that would interrupt the user's work for more than 15 seconds gets deferred.
+It also calls `autoDream`. The opening of the prompt for that step gives a sense of what Claude is asked to do.
 
-KAIROS integrates `autoDream` internally but goes further. It doesn't just consolidate memory between sessions — it runs the full observe-think-act loop in the background. The system prompt starts with: "# Dream: Memory Consolidation — You are performing a dream, a reflective pass over your memory files."
+> "# Dream: Memory Consolidation — You are performing a dream, a reflective pass over your memory files."
 
-KAIROS is currently behind a compile-time feature flag and hasn't appeared in any public release. It reads more like Anthropic exploring the next step.
+What's interesting about KAIROS is that it can keep observing the project and deciding when to act between those consolidation runs.
 
-## Where This System Hits Its Ceiling
+## Looking for an old Redis fix
 
-Looking at all four layers, a few inescapable problems show up after extended use:
+Suppose I ask, "How did we resolve that Redis config issue last week?" Several things have to go right for Claude to answer.
 
-- **200-line hard cap.** `MEMORY.md` maxes out at 200 lines, ~25KB. Run a project for a few months and memories start competing for space — old ones get pushed out by new ones.
-- **Grep-only retrieval.** Memory search uses grep keyword matching with no semantic understanding. You remember discussing "port conflict during deployment," but the memory says "modified docker-compose port mapping" — grep can't find it.
-- **Details get lost.** Auto Memory records what the agent considers important, at a coarse granularity. Specific code snippets, debugging processes, discussion context — most of it gets dropped.
-- **Compounding complexity.** CLAUDE.md wasn't enough, so they added Auto Memory. Auto Memory got messy, so they added Auto Dream. Dream wasn't enough, so KAIROS appeared. Each layer patches the last, stacking complexity, but the fundamental constraints remain.
-- **No cross-tool sharing.** Memory is locked inside Claude Code. Switch to OpenCode, OpenClaw, or Codex CLI, and you start from zero.
-- **It's still short-term memory.** Dreaming or not, it's fundamentally session-granularity stuff. "How did we resolve that Redis config issue last week?" or "Where did the auth rewrite land three months ago?" — long-span recall is essentially hopeless.
+First, the detail has to make it into a note. Auto Memory might keep the decision and leave out the code snippet, the commands we tried, or the reason we ruled out another fix. Auto Dream can tidy that note up, but it can't recover a missing detail from the note alone.
+
+Then Claude has to find it. Only 200 lines of `MEMORY.md`, about 25KB, make it into the initial context. After a few months of work, old topics compete with new ones for those lines. Searching the files with `grep` helps if I remember the wording. A search for "port conflict during deployment" will miss a note that says "modified docker-compose port mapping."
+
+Each layer adds machinery for managing the notes. I still wouldn't count on finding where an auth rewrite landed three months ago. And if I ask from OpenCode, OpenClaw, or Codex CLI, the agent doesn't have Claude Code's memory to begin with.
 
 ![Agent Memory Isolation](https://zc277584121.github.io/images/claude-code-memory-vs-memsearch/agent-memory-isolation.png)
 
-This isn't a design failure from Claude Code. Single agent, session granularity, local storage — once the architecture looks like this, the ceiling is right there.
+The design makes sense for carrying a few important facts from one Claude Code session to the next. I wanted to be able to ask about the history of a project from whichever agent I happened to have open.
 
-## memsearch: Memory Should Outlive Any Single Agent
+## Keeping project memory in MemSearch
 
-This is the core idea behind memsearch.
+We built MemSearch around a directory of Markdown files that lives independently of the agent.
 
 ![memsearch Project](https://zc277584121.github.io/images/claude-code-memory-vs-memsearch/memsearch-project.png)
 
-Agents change. Tools change. But the knowledge you accumulate in a project shouldn't disappear with them. memsearch pulls memory out of the agent and places it in an independent persistence layer. Agents come and go; memory stays.
-
-The architecture:
+A plugin captures the conversation. Everything below that plugin, from the search API to the files on disk, is shared across agents.
 
 ```
 ┌─────────────────────────────────────────┐
@@ -122,38 +109,32 @@ The architecture:
 └─────────────────────────────────────────┘
 ```
 
-At the top: plugins for four agent platforms, responsible for automatically capturing conversations. In the middle: CLI and Python API for developers to build custom integrations. At the bottom: Milvus vector index plus Markdown persistent storage.
+The four plugins all use the same code to split the notes into chunks, embed them, and index them in Milvus. The CLI and Python API give you access to that code if you're building your own integration.
 
-Four platforms plug in at the top, but they all funnel into the same core underneath.
+### Installing MemSearch
 
-### Installation: Two Commands
-
-Claude Code users can install from the marketplace:
+In Claude Code, run these two marketplace commands.
 
 ```bash
 /plugin marketplace add zilliztech/memsearch
 /plugin install memsearch
 ```
 
-Done. No configuration needed.
-
-Other platforms are just as simple. OpenClaw: `openclaw plugins install clawhub:memsearch`. Python API via uv or pip:
+Claude Code needs no further configuration. For OpenClaw, run `openclaw plugins install clawhub:memsearch`. You can also install the command-line tool with uv.
 
 ```bash
 uv tool install "memsearch[onnx]"
 ```
 
-### Automatic Memory, On-Demand Recall
+### Writing notes and recalling them
 
-Once installed, memsearch hooks into the agent's lifecycle via shell hooks.
+The plugin uses shell hooks to run at specific points in the agent's lifecycle. At the end of each turn, a Haiku model summarizes the exchange and appends it to the day's Markdown file. MemSearch indexes the new text in the background.
 
-**Memory writing is automatic.** At the end of each conversation turn, the dialogue gets summarized by a Haiku model and appended to that day's memory Markdown file, then asynchronously vectorized into the index. Happens in the background — users don't notice.
-
-**Memory recall triggers through the skill mechanism.** memsearch registers a `memory-recall` skill that Claude can call proactively or that gets passively triggered when the user's question seems to need historical context. The skill runs in a forked sub-agent (`context: fork`), keeping search tool definitions out of the main session's context — zero token overhead.
+Claude can call the `memory-recall` skill directly, or a question about past work can trigger it. The skill runs in a separate subagent (`context: fork`), so the search tool definitions take up no tokens in the main conversation.
 
 ![memsearch Processing Workflow](https://zc277584121.github.io/images/claude-code-memory-vs-memsearch/memsearch-processing-workflow.png)
 
-The memory file directory structure:
+The notes are organized by date.
 
 ```
 .memsearch/
@@ -164,23 +145,19 @@ The memory file directory structure:
     └── 2026-04-01.md
 ```
 
-One Markdown file per day. Open it and read. Edit it in any editor. Want to migrate? Copy the folder. Want version control? Git track it.
+I can read or edit a day's notes in any text editor, put the directory under Git, or copy it to another machine. The Markdown files are the source of truth. If I lose the vector index, I can rebuild it from those files.
 
-The vector index is just a cache layer — Markdown is the source of truth. Index lost? Rebuild anytime. Data never gets locked inside a tool.
+### Following a Redis issue back to the conversation
 
-### Retrieval: More Than Vector Search
+I'd phrase a question about an old timeout differently depending on what I remembered. I might ask, "How did we fix that Redis timeout last week?" Or I might remember the exact function name, `handleTimeout`.
 
-Claude Code's memory retrieval relies on grep. Works when memories are few; breaks down at scale.
+MemSearch runs both a vector search for related passages and a BM25 search for matching terms. Reciprocal rank fusion (RRF) combines the two rankings. That gives the subagent a starting point for either kind of question.
 
-memsearch uses hybrid search. Semantic vectors catch related content, BM25 catches exact keywords, RRF fuses the rankings.
+Take the port conflict from earlier. The subagent can look at three levels of detail, depending on what I ask.
 
-Ask "how did we fix that Redis timeout last week" — semantic search understands intent. Say "search for handleTimeout" — BM25 hits the function name exactly. Two paths, complementary.
+**L1. Search the notes**
 
-After recall triggers, the sub-agent drills down from L1 to L3. Here's roughly what Claude sees at each level:
-
-**L1: Semantic Search**
-
-The sub-agent runs `memsearch search`, pulling the most relevant results from Milvus:
+The subagent runs `memsearch search` to get the top matches from Milvus.
 
 ```
 ┌─ L1 Search Results ──────────────────────────────┐
@@ -203,11 +180,11 @@ The sub-agent runs `memsearch search`, pulling the most relevant results from Mi
 └───────────────────────────────────────────────────┘
 ```
 
-Each result includes chunk_hash, relevance score, source file, and content truncated to 200 characters. Most of the time, this layer is enough.
+Each result includes a `chunk_hash`, a relevance score, the source file, and up to 200 characters of text. If I only wanted to know which port we switched to, the first preview already tells me it was 6380.
 
-**L2: Context Expansion**
+**L2. Read the full entry**
 
-If L1 previews aren't sufficient, the sub-agent takes a chunk_hash and runs `memsearch expand a3f8c1` to pull the full paragraph:
+If I need to know which files we changed, the subagent can pass the first result's `chunk_hash` to `memsearch expand a3f8c1`.
 
 ```
 ┌─ L2 Expanded Result ─────────────────────────────┐
@@ -229,11 +206,11 @@ If L1 previews aren't sufficient, the sub-agent takes a chunk_hash and runs `mem
 └───────────────────────────────────────────────────┘
 ```
 
-No truncation. Full context. Every detail preserved.
+Now I can see that the change also touched `.env` and `config/database.py`, and that it applied only to local development.
 
-**L3: Raw Conversation**
+**L3. Check the original conversation**
 
-In rare cases where you need to see what was actually discussed, the sub-agent runs `memsearch transcript <path> --turn <uuid>` to pull the raw conversation:
+To see the exact command the agent ran to check the port, the subagent can fetch the original turn with `memsearch transcript <path> --turn <uuid>`.
 
 ```
 ┌─ L3 Raw Conversation ───────────────────────────┐
@@ -254,35 +231,23 @@ In rare cases where you need to see what was actually discussed, the sub-agent r
 └───────────────────────────────────────────────────┘
 ```
 
-User questions, agent replies, tool calls — nothing lost.
+The transcript includes my question, the agent's reply, and the call to `lsof -i :6379`. The subagent decides how far to follow the trail and sends only the relevant details back to the main session.
 
-Three layers from light to heavy. The sub-agent decides how deep to drill, then returns the organized results to the main session. Saves tokens without losing information.
+## Asking from a different agent
 
-## Cross-Agent Sharing: Truly Persistent Memory
+The next day I might open the same project in OpenCode. I still want to be able to ask about the port conflict I worked through in Claude Code.
 
-This is the most fundamental difference between memsearch and Claude Code's memory.
-
-Claude Code's memory is locked inside one tool. Use OpenCode, OpenClaw, or Codex CLI, and you start from scratch. `MEMORY.md` lives locally, bound to a single user and a single agent — an island by nature.
-
-memsearch currently supports four mainstream coding agents: Claude Code, OpenClaw, OpenCode, and Codex CLI. They share the same Markdown memory format. Collection names are computed from the project path using the same algorithm.
-
-Memory written from any agent is searchable by all others.
+MemSearch supports Claude Code, OpenClaw, OpenCode, and Codex CLI. All four plugins write the same Markdown format and use the same algorithm to derive the Milvus collection name from the project path. That lets one agent search the notes another one wrote.
 
 ![Four Agents One Memory](https://zc277584121.github.io/images/claude-code-memory-vs-memsearch/four-agents-one-md.png)
 
-Two real scenarios.
+In the deployment example, OpenCode can look up yesterday's entry, find the port mapping, and check whether the change affected production. I don't need to remember which tool I was using when I made the change.
 
-First: you spend an afternoon in Claude Code figuring out the project's deployment process, hitting several snags. Conversations get automatically summarized and indexed. Next day you switch to OpenCode for development and ask "how did we fix that port conflict during deployment yesterday?" OpenCode searches yesterday's Claude Code memories and gives you the right answer.
+Teams can also point the Milvus backend at Zilliz Cloud and share a project's memory across machines. A new teammate can ask an agent about a past decision and use the answer as a starting point for digging through older discussions and docs.
 
-Second: team collaboration. Point the Milvus backend at Zilliz Cloud and multiple developers on different machines, using different agents, read and write the same project memory. A new team member joins — no need to dig through months of Slack and docs. The agent already knows the project's historical context.
+### Using the CLI and Python API
 
-Claude Code's memory system can't do any of this.
-
-### Developer Interfaces
-
-If you're building your own agent tooling rather than using pre-built plugins, memsearch provides both CLI and Python API.
-
-CLI for terminal-based memory operations:
+For a custom integration, you can work with memory directly from the terminal.
 
 ```bash
 # Index markdown files
@@ -301,7 +266,7 @@ memsearch watch ./memory
 memsearch compact
 ```
 
-Python API — a few lines to integrate into any framework:
+The same operations are available in Python.
 
 ```python
 from memsearch import MemSearch
@@ -313,14 +278,12 @@ await mem.compact()                        # Compact old memories
 await mem.watch()                          # Auto-index on file changes
 ```
 
-Under the hood, Milvus powers the vector database. Local development uses Milvus Lite — zero configuration. Cloud collaboration connects to Zilliz Cloud with a free tier. Self-hosted Docker works too.
+For local development, MemSearch uses Milvus Lite with no extra configuration. You can also host Milvus in Docker or use Zilliz Cloud, which has a free tier.
 
-The default embedding model runs on ONNX — CPU only, no GPU, no API calls. Switch to OpenAI or Ollama whenever you want.
+The default embedding model runs locally on the CPU with ONNX. It needs neither a GPU nor an API call. You can switch to OpenAI or Ollama if you prefer.
 
----
+***
 
-Claude Code's memory design has real value. KAIROS and autoDream represent interesting directions worth watching.
+I like Auto Dream's approach to cleaning up stale notes, and I'm curious to see what becomes of KAIROS. My own test for project memory is still that Redis question. Months from now, I want to find the command we ran and the reason we changed the port, even if I've switched coding tools twice by then.
 
-But optimizing memory within a single agent can only go so far. Memory should outlive any single agent.
-
-Project repo: [https://github.com/zilliztech/memsearch](https://github.com/zilliztech/memsearch)
+The code is on GitHub at [https://github.com/zilliztech/memsearch](https://github.com/zilliztech/memsearch).

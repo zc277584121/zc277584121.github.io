@@ -6,164 +6,117 @@ categories: Context-Engineering
 
 # Context Engineering and Pruning: Managing Long Context Windows in the Era of Million-Token LLMs
 
-The context window length of LLMs is experiencing explosive growth. Looking at the LLM Leaderboard, we can see that top-tier models have successively broken through the 1M token barrier for context length. And this number continues to be refreshed.
+Several models on the LLM leaderboard now accept a million tokens in a single request. That leaves me with a practical question when I build a retrieval system. If ten documents fit in the context window, should I send all ten?
 
 ![LLM Context Window Leaderboard](https://zc277584121.github.io/images/context-pruning/llm-context-window-leaderboard.png)
 
-But problems arise accordingly: just because models can support long contexts, does that mean we can freely stuff content into them? Does more input always lead to better model output?
+A model can read every token I send it and still miss the answer. I pay for every irrelevant passage, and some of those passages give the model a plausible reason to answer the wrong question.
 
-The answer is obviously no.
+I wanted to know how much of a retrieved document I could cut before I started losing evidence. To find out, we compared three models on the same set of questions.
 
-After all, stuffing a million tokens into a model might not only make most of the information useless, but this content not only wastes computational resources, it can also interfere with the model's judgment, leading to degraded generation quality.
-
-How to precisely manage and optimize these massive contexts has become the core problem that Context Engineering needs to solve.
-
-So when do long contexts fail? What solutions do we have for model output collapse caused by long contexts?
-
-## 01 Four Failure Modes of Long Context
+## Four ways long contexts go wrong
 
 ![Four Context Failure Modes](https://zc277584121.github.io/images/context-pruning/four-context-failure-modes.png)
 
-The industry has summarized four common failure modes of long context:
+These problems can look similar from the outside. The model gives a bad answer. What matters for debugging is how the information in the prompt led it there.
 
 ### 1. Context Clash
 
-Information accumulated in multi-turn conversations contradicts each other. Like saying "I like apples" in the morning and "I don't like fruits" at noon, the model gets confused: do you like apples or not?
+A user says "I like apples" in the morning and "I don't like fruit" at noon. Both statements are still in the conversation. Which one should the model act on?
 
 ### 2. Context Confusion
 
-Too much irrelevant information in the context causes the model to choose the wrong tool during tool calling. Similar to a toolbox stuffed with various tools, finding a screwdriver becomes overwhelming.
+An agent has to choose a tool. A long list of irrelevant tool descriptions gives it more chances to pick one that sounds plausible but does the wrong thing.
 
 ### 3. Context Distraction
 
-Massive contextual information suppresses the model's training knowledge. Like textbooks on a desk being buried under a meter-high pile of comics, the student's attention is completely drawn away.
+A model that answers a question correctly on its own may struggle when the same question comes with pages of unrelated text. Details in the prompt can distract it from what it already knows.
 
 ### 4. Context Poisoning
 
-Wrong information is continuously referenced and reinforced in multi-turn conversations. Getting one fact wrong the first time, then subsequent conversations continue to fabricate based on this error, going further and further astray.
+Suppose the model gets a fact wrong early in a conversation. Later turns quote the mistake as evidence. By the time the user spots it, several answers may depend on that one error.
 
-## 02 Context Pruning: The Key to Precise Context Management
+## Where pruning fits in a RAG pipeline
 
-To address these long context problems, there are mainly six management strategies: RAG (Retrieval-Augmented Generation), Tool Loadout, Context Quarantine, Context Pruning, Context Summarization, and Context Offloading.
+Context engineering covers several ways to manage what the model sees. Retrieval-augmented generation (RAG) brings in documents. Tool loadout controls which tools are available. Context quarantine, summarization, and offloading give us ways to isolate information, condense it, or store it elsewhere.
 
-Among these strategies, Context Pruning is particularly crucial because it directly acts on the information input stage.
+I focused on **context pruning**, the step between retrieval and generation. A vector search might find exactly the right document, yet only two sentences in it answer the question. Pruning keeps those sentences and drops the rest.
 
-In RAG systems, we retrieve large amounts of documents from vector databases, most of which are invalid or low-relevance information. Context Pruning aims to precisely filter out irrelevant content after retrieval but before generation, thereby improving generation quality, reducing computational costs, and achieving higher context window utilization.
-
-This is why Context Pruning quality often becomes the core component of RAG optimization.
+If a pruner drops the sentence that explains an exception, the answer can look perfectly reasonable and still be wrong.
 
 ![RAG Pipeline with Context Pruning](https://zc277584121.github.io/images/context-pruning/rag-pipeline-with-context-pruning.png)
 
-## 03 Provence: A Practical Context Pruning Model
+## How Provence decides which sentences to keep
 
-While researching Context Pruning, I discovered two interesting open-source models: Provence and XProvence, from Naver AI Lab's work.
+I tried two open-source models from Naver AI Lab, Provence and its multilingual counterpart, XProvence.
 
 ![Provence Example Demo](https://zc277584121.github.io/images/context-pruning/provence-example-demo.png)
 
-Provence's core functionality is simple: give it a question and a retrieved document, and it will help you filter out truly relevant sentences while removing irrelevant content.
+Provence takes a question and a retrieved document and decides which sentences to keep. You can then pass those sentences to the language model you already use.
 
-This both speeds up LLM generation and reduces noise interference. Moreover, it's plug-and-play, compatible with any LLM or retrieval system.
+I liked two things about this approach. First, the model reads the document as a whole. If a sentence begins with "it," the preceding sentence may be the only way to tell what "it" means. A model that scores each sentence in isolation misses that clue.
 
-Provence has several impressive characteristics.
+Second, I don't have to guess in advance whether to keep 5 sentences or 10. One question might need a single date. Another might need several facts scattered throughout the document.
 
-First, it understands documents holistically. Unlike some methods that look at each sentence individually, Provence considers all sentences together.
-
-This is important because documents often contain pronouns like "it" or "this." Looking at a single sentence might not reveal what it's referring to, but placing it in context makes it clear. This significantly improves pruning accuracy.
-
-Second, it determines how many sentences to keep automatically. You don't need to tell it "keep 5 sentences" or "keep 10 sentences" - it decides based on specific circumstances. Some questions might need just one sentence, others might need several, and Provence handles both automatically.
-
-Third, it's highly efficient. On one hand, it's a lightweight model, much faster than calling large LLMs; on the other hand, it combines pruning and reranking together, adding virtually no extra cost.
-
-Fourth, it has cross-lingual versions. XProvence is the cross-lingual version of Provence, separately trained to support multiple languages including Chinese, English, Korean, etc. The training approach is roughly the same as Provence, just with different datasets.
-
-In implementation, Provence adopts a clever design. Its input is simple: concatenate the question and document together and feed them into the model. This Cross-Encoder architecture allows the model to see both the question and document comprehensively, understanding their relationships.
+Provence pairs the question with the document and feeds them into a cross-encoder. That lets it score the document and identify useful passages in the same forward pass.
 
 ![Provence Architecture Diagram](https://zc277584121.github.io/images/context-pruning/provence-architecture-diagram.png)
 
-Additionally, Provence is fine-tuned based on DeBERTa. As a lightweight Encoder model, during training it can simultaneously do two things:
+The encoder is fine-tuned from DeBERTa. During training it learns two tasks.
 
-1. **Score the entire document (Rerank score)** - Judge the relevance between the document and question, e.g., 0.8 indicates high relevance
+1. Assign a relevance score to the whole document. A high score, say 0.8, moves the document up the ranking.
+2. Assign a binary label to each word. A 1 says to keep it and a 0 says to drop it.
 
-2. **Tag each word (Binary mask)** - Use 0 and 1 to mark whether each word is relevant, 1 means relevant and should be kept, 0 means irrelevant and can be removed
+At inference time, Provence groups the word predictions by sentence. With a majority rule, a sentence survives if more words are marked 1 than 0. Adjusting the threshold changes how much text gets through.
 
-The model trained this way can both judge document relevance and perform precise sentence pruning: during inference, Provence scores each word, then aggregates by sentence: if a sentence has more words marked as 1 (relevant) than marked as 0 (irrelevant), keep the sentence, otherwise delete it. By adjusting the threshold, you can control the aggressiveness of pruning.
+If you already run Provence as a reranker, pruning adds very little work. The encoder has already read the document. XProvence uses a similar training setup with multilingual data, including Chinese, English, and Korean.
 
-Most importantly, Provence reuses reranking capabilities, so it can be added to RAG pipelines at virtually zero cost.
+## Comparing three pruning models
 
-## 04 Quantitative Evaluation Experiment
-
-We've introduced Provence's design principles and technical features, but how does it perform in practical applications? How does it compare to other models? To answer these questions, we designed a comprehensive quantitative evaluation experiment comparing pruning quality with other models in real scenarios.
-
-The experiment has two core objectives:
-
-1. **Quantitatively evaluate Context Pruning effectiveness**: Quantify model pruning quality through standard metrics (Precision, Recall, F1)
-
-2. **Test out-of-domain generalization ability**: Evaluate model robustness in scenarios with different distributions from training data
-
-For this, we selected three representative models for comparison:
+We wanted to know how often each model kept the evidence, how much unrelated text it let through, and how well it handled documents from unfamiliar domains. We compared the following models.
 
 - Provence (naver/provence-reranker-debertav3-v1)
 - XProvence (naver/XProvence)  
 - OpenSearch Semantic Highlight (opensearch-project/opensearch-semantic-highlighter-v1), also a BERT-based pruning model
 
-## 05 Experimental Design
+## Building the test set
 
-**Dataset Selection**: We chose WikiText-2 as our test set. This is a dataset based on Wikipedia articles with diverse article structures, where answers are often scattered across multiple sentences with complex semantic associations.
+We chose WikiText-2 because its Wikipedia articles vary in structure. Sometimes a single sentence answers a question. In other cases the answer depends on details several paragraphs apart. That gave us a way to test how well the models handled a different mix of documents.
 
-More importantly, it has significant distributional differences from models' typical training data while being close to daily business scenarios - exactly the out-of-domain testing environment we wanted.
+We used GPT-4o-mini to generate questions from the articles and annotate the sentences needed to answer them. Each sample contained the question, the full article, and the sentence labels. We treated sentences containing evidence as positive examples and the remaining sentences as negatives.
 
-**Question Generation and Annotation**: To ensure out-of-domain effects, we used GPT-4o-mini to automatically generate Q&A pairs from WikiText-2 raw corpus. Each sample contains three parts:
+We generated 300 samples, ranging from simple factual questions to multi-hop and analytical questions. Generating fresh questions reduced the chance that a model had already seen the exact question during training.
 
-- **Question (Query)**: Natural language questions generated from document content
-- **Document (Context)**: Complete original document  
-- **Answer Annotation (Ground Truth)**: Annotate which sentences contain answers (should be kept) and which are irrelevant (should be pruned)
-
-This construction naturally forms a Context Pruning task: models need to identify truly relevant sentences from complete documents based on questions. Answer sentences serve as "positive samples" (should be kept), other sentences as "negative samples" (should be pruned), allowing us to quantify model pruning accuracy through Precision, Recall, F1 and other metrics.
-
-More importantly, questions generated this way won't appear in any model's training data, truly reflecting model generalization ability. We generated 300 samples total, covering simple factual, multi-hop reasoning, complex analytical and other question types, approximating real application scenarios as much as possible.
-
-**Experimental Process**:
+**Evaluation workflow**
 
 ![Experiment Process Flow](https://zc277584121.github.io/images/context-pruning/experiment-process-flow.png)
 
-**Parameter Optimization**: Used Grid Search for hyperparameter optimization on each model. Tested different hyperparameter combinations, ultimately selecting configurations with optimal F1.
+We ran a grid search for each model and chose the settings with the highest F1. Precision tells us how much of the retained text was relevant. Recall tells us how much of the relevant text survived.
 
-## 06 Experimental Results
+## Results
 
 ![Experimental Results Comparison](https://zc277584121.github.io/images/context-pruning/experimental-results-comparison.png)
 
-From experimental results, the three models show significant performance differences.
+**Provence had the highest F1 at 66.76%.** Its precision was 69.53% and recall was 64.19%. The best settings in our grid search were `threshold=0.6` and `alpha=0.051`.
 
-**Provence performed best**, achieving F1 of 66.76%. Precision (69.53%) and Recall (64.19%) are relatively balanced, showing good out-of-domain generalization ability. Optimal parameters were threshold=0.6, alpha=0.051, indicating the model's output score distribution is reasonable and threshold setting is relatively intuitive.
+**XProvence kept the most evidence.** It reached 75.52% recall, but its precision was 48.37%. That means just over half the sentences it kept were irrelevant. Its F1 was 58.97%. I'd consider that trade-off for a multilingual application where missing evidence costs more than sending extra text.
 
-**XProvence** achieved F1 of 58.97%, with somewhat high recall (75.52%) and low precision (48.37%) characteristics. This "better to wrongly select than miss" strategy has advantages in certain scenarios, like medical or legal fields requiring high information completeness. But it also introduces more false positives, reducing precision. Fortunately, XProvence supports multiple languages, compensating for Provence's limitations in non-English scenarios.
+**OpenSearch missed more of the evidence.** Its precision was 62.35%, but recall fell to 36.98%, bringing F1 down to 46.37%. A short prompt is of little use if the answer never makes it in.
 
-**OpenSearch** achieved F1 of 46.37% (Precision 62.35%, Recall 36.98%), relatively weaker among the three models, significantly lower than Provence and XProvence, indicating room for improvement in score calibration and generalization ability in out-of-domain scenarios.
+## Using the same scores for search highlighting
 
-## 07 Context Pruning and Semantic Highlight
+I originally looked at Provence to cut down the text I sent to an LLM. Then I realized I could use the same sentence scores in the search interface.
 
-Worth mentioning, Context Pruning and an emerging search system feature - Semantic Highlight - are technically the same thing.
+Traditional search highlighting in Elasticsearch can wrap matching terms in `<em>` tags. That's useful when the document repeats the words in the query. But what if a passage answers the question in different words?
 
-Speaking of Highlight, people might be more familiar with traditional Highlight functionality in Elasticsearch - it's based on keyword matching, using `<em>` tags to highlight where query terms appear. But this approach is mechanical, only matching literally identical words.
-
-Semantic Highlight is completely different - it's based on semantic understanding, using deep learning models to judge semantic relevance between text fragments and queries, accurately identifying relevant content even without identical keywords.
-
-Think about it carefully - the essence of both Context Pruning and Semantic Highlight is:
-
-**Based on semantic matching between query and context, find the most relevant parts while excluding irrelevant parts.**
+A semantic highlighter can use the pruner's relevance scores to find that passage. What changes is what we do with the scores.
 
 ![Context Pruning vs Semantic Highlight](https://zc277584121.github.io/images/context-pruning/context-pruning-vs-semantic-highlight.png)
 
-Therefore, they're essentially the same technology applied in different scenarios.
+For pruning, we drop low-scoring sentences before sending the text to the model. For highlighting, we leave the full document on screen and draw the reader's eye to the high-scoring sentences.
 
-This means the same model can serve multiple scenarios, improving technology reusability.
+Milvus users have described this problem to us. Even when vector search finds the right chunks, they still have to read through them to find the answer. We're planning to bring semantic highlighting into Milvus so applications can use the same retrieval and reranking pipeline for search results, RAG, and document summaries.
 
-With AI's explosion, semantic understanding and search scenarios are becoming increasingly rich, and Semantic Highlight is gradually becoming an emerging functional requirement.
+## Choosing what to keep
 
-Based on this understanding, the Milvus team is planning to build in Semantic Highlight functionality. Currently, when Milvus provides vector retrieval, users report that after retrieving large amounts of chunks, it's difficult to quickly identify which sentences are truly useful.
-
-Therefore, Milvus will subsequently provide model-based Semantic Highlight functionality, seamlessly integrated with vector retrieval pipelines. This way, Milvus will evolve into an intelligent retrieval attribution platform integrating retrieval, reranking, and context pruning, covering RAG optimization, search highlighting, document summarization and other scenarios.
-
-## 08 Outlook
-
-Context Engineering as an emerging direction still has much exploration space. Whether in algorithm optimization, cross-domain generalization, or deeper integration with RAG pipelines, all deserve further research. The Milvus team will continue following this direction and provide corresponding functional support.
+For a RAG system, I'd start by reading the sentences the pruner threw away. Did it lose a qualification that changes the answer? For a search interface, I'd look at the opposite end. If half the page is highlighted, how much reading have we really saved? Those two questions lead me to different thresholds, even with the same model.
